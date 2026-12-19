@@ -1,0 +1,12 @@
+{
+  "name": "NagarSetu (नगरसेतू)",
+  "description": "Mobile-first Civic Grievance & Resolution Assistant for Pune and Pimpri-Chinchwad (PCMC) citizens with live photo verification, GPS watermarking, multilingual voice intake, and AI authority routing.",
+  "requestFramePermissions": [
+    "camera",
+    "microphone",
+    "geolocation"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
