@@ -13,14 +13,12 @@ A centralized, mobile-first bilingual (**English & Marathi**) platform for **gro
 ## Problem & Solution
 Citizens currently deal with fragmented portals, language barriers, fake or recycled uploads, and unclear escalation steps—plus power outages follow a different flow than municipal complaints. NagarSetu unifies reporting across **Pune (PMC), Pimpri-Chinchwad (PCMC), and MSEDCL jurisdictions** into one verified capture-to-escalation workflow.
 
-## Key Engineering & AI Highlights
-- **Dual-Frame Spoof Guard:** Keeps live capture off until clicked and splits each photo into an `800px` (`0.7` JPEG) GPS/timestamp-watermarked storage thumbnail and a sharp, un-watermarked `1280px` (`0.92` JPEG) forensic frame sent to Gemini to inspect moiré grids, screen glare, bezels, and relevance before issuing a verdict.
-- **Server-Side Gemini & Fallback:** All AI calls run inside Express (`GEMINI_API_KEY` stays off the client), using `gemini-4-hydrogen` with automatic retry and fallback to `gemini-3.1-flash-lite` on `503` errors.
-- **GPS Matching & 24-Hour Gate:** Maps live coordinates to the nearest ward via Haversine distance (seeded with sample pilot wards for the MVP and structured to expand across PMC and PCMC), enriched with OpenStreetMap Nominatim and manual fallback, plus a 24-hour waiting check for routine issues while highlighting live-hazard emergency guidance.
-- **Local Jurisdiction Routing:** MSEDCL power outages start at **Tier 0** (lineman, missed call, 1912, SMS); PMC/PCMC municipal issues start at **Tier 1** official portals, WhatsApp channels, and helplines.
-- **Citizen-Confirmed 4-Tier SLA Tracker:** Adaptive SLA deadlines keep future tiers locked until citizen confirmation triggers Gemini-drafted escalation notices, alongside ward duplicate alerts and Canvas PNG accountability cards.
-- **Bilingual & Voice Intake:** Global English/मराठी UI switcher plus Marathi/Hindi/English text and Web Speech API voice input.
-
+## Core Features
+- **Live Verification & Anti-Spoof Check:** Flags screen photos and unrelated uploads using server-side Gemini checks.
+- **Jurisdiction-Aware Routing:** Separates immediate MSEDCL power-outage reporting from PMC/PCMC municipal complaint flows.
+- **4-Tier SLA Escalation Tracker:** Adaptive timelines with citizen confirmation, Gemini-drafted escalation notices, and shareable PNG cards.
+- **Bilingual & Voice Intake:** English/मराठी UI with multilingual voice input and GPS ward matching.
+  
 ## Tech Stack
 - **Frontend:** React 19, Vite 8, TypeScript, Tailwind CSS v4, HTML5 Canvas, Web Speech API
 - **Backend & AI:** Node.js 24, Express (`server.ts`), `@google/genai`, OpenStreetMap Nominatim
