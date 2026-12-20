@@ -127,10 +127,12 @@ function drawRoundedRect(
 }
 
 /**
- * Scales an image or live video frame onto an HTML5 canvas FIRST (max 800px width while
- * preserving exact aspect ratio), captures an unwatermarked scaled frame in memory for
- * re-stamping, THEN burns the crisp semi-transparent NagarSetu verification banner, and
- * exports a compressed JPEG data URL (quality 0.7).
+ * Generates TWO frames from a live video stream or uploaded image:
+ * 1. `forensicImage`: sharp, un-watermarked frame scaled to max 1280px width (JPEG 0.92)
+ *    captured BEFORE any watermark banner so moiré stripes, pixel grids, bezels, and screen
+ *    glare remain completely intact for Gemini forensic spoof inspection.
+ * 2. `watermarkedThumbnail`: compressed display/storage frame scaled to max 800px width
+ *    (JPEG 0.7) WITH the semi-transparent NagarSetu GPS/timestamp verification banner.
  *
  * @param source - Live HTMLVideoElement or decoded HTMLImageElement.
  * @param sourceWidth - Natural source width in pixels.
@@ -140,7 +142,8 @@ function drawRoundedRect(
  * @param verificationMode - Either "LIVE VERIFIED" or "DEMO SAMPLE".
  * @param locationSource - Either "GPS LOCKED" or "MANUAL LOCALITY".
  * @param preserveTimestamp - Optional Date to preserve original capture time during re-stamping.
- * @returns CapturedEvidence containing the compressed watermarked JPEG dataUrl and metadata.
+ * @param preservedForensicImage - Optional pre-existing sharp forensicImage preserved verbatim on re-stamp.
+ * @returns CapturedEvidence containing both forensicImage and watermarkedThumbnail alongside metadata.
  */
 export function renderWatermarkedCanvas(
   source: HTMLVideoElement | HTMLImageElement,
@@ -150,7 +153,8 @@ export function renderWatermarkedCanvas(
   coordinates: GpsCoordinates | null,
   verificationMode: CaptureVerificationMode,
   locationSource: LocationSource = coordinates ? 'GPS LOCKED' : 'MANUAL LOCALITY',
-  preserveTimestamp?: Date
+  preserveTimestamp?: Date,
+  preservedForensicImage?: string
 ): CapturedEvidence {
   const effectiveSource: LocationSource =
     locationSource === 'GPS LOCKED' &&
@@ -168,13 +172,41 @@ export function renderWatermarkedCanvas(
     locationSource: effectiveSource,
     hasCoordinates: Boolean(effectiveCoordinates),
     verificationMode,
+    reusingForensicFrame: Boolean(preservedForensicImage),
   });
 
   if (sourceWidth <= 0 || sourceHeight <= 0) {
     throw new Error('Cannot watermark an empty video frame or image.');
   }
 
-  // Step 1: Scale photo onto canvas first (max 800px width, strict aspect ratio preserved)
+  // Step 1A: Render SHARP, UN-WATERMARKED forensicImage (max 1280px wide, JPEG 0.92) BEFORE burning banner
+  let forensicImage = preservedForensicImage ?? '';
+  if (!forensicImage) {
+    const forensicScale =
+      sourceWidth > WATERMARK_CONFIG.forensicMaxWidth
+        ? WATERMARK_CONFIG.forensicMaxWidth / sourceWidth
+        : 1;
+    const forensicWidth = Math.max(1, Math.round(sourceWidth * forensicScale));
+    const forensicHeight = Math.max(1, Math.round(sourceHeight * forensicScale));
+
+    const forensicCanvas = document.createElement('canvas');
+    forensicCanvas.width = forensicWidth;
+    forensicCanvas.height = forensicHeight;
+    const forensicCtx = forensicCanvas.getContext('2d');
+    if (!forensicCtx) {
+      throw new Error('HTML5 Canvas 2D context is unavailable in this browser.');
+    }
+
+    forensicCtx.imageSmoothingEnabled = true;
+    forensicCtx.imageSmoothingQuality = 'high';
+    forensicCtx.drawImage(source, 0, 0, forensicWidth, forensicHeight);
+    forensicImage = forensicCanvas.toDataURL(
+      'image/jpeg',
+      WATERMARK_CONFIG.forensicJpegQuality
+    );
+  }
+
+  // Step 1B: Scale photo onto thumbnail canvas (max 800px width, strict aspect ratio preserved)
   const scale =
     sourceWidth > WATERMARK_CONFIG.maxCanvasWidth
       ? WATERMARK_CONFIG.maxCanvasWidth / sourceWidth
@@ -195,9 +227,6 @@ export function renderWatermarkedCanvas(
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(source, 0, 0, targetWidth, targetHeight);
-
-  // Capture clean scaled frame BEFORE drawing the banner so we can cleanly re-stamp on location change
-  const rawSourceDataUrl = canvas.toDataURL('image/jpeg', 0.88);
 
   // Step 2: Draw crisp semi-transparent verification banner over the scaled canvas
   const stampDate = preserveTimestamp ?? new Date();
@@ -272,8 +301,8 @@ export function renderWatermarkedCanvas(
   const line3Y = line2Y + Math.round(subFontSize * 1.45);
   ctx.fillText(coordsLine, padX, line3Y, Math.max(140, targetWidth - padX * 2));
 
-  // Step 3: Export compressed JPEG data URL (0.7 quality) safe for localStorage & WhatsApp download
-  const dataUrl = canvas.toDataURL('image/jpeg', WATERMARK_CONFIG.jpegQuality);
+  // Step 3: Export compressed watermarked JPEG thumbnail (max 800px, 0.7 quality) safe for localStorage & download
+  const watermarkedThumbnail = canvas.toDataURL('image/jpeg', WATERMARK_CONFIG.jpegQuality);
 
   const metadata: WatermarkMetadata = {
     capturedAtIso: stampDate.toISOString(),
@@ -287,20 +316,23 @@ export function renderWatermarkedCanvas(
   };
 
   return {
-    dataUrl,
+    dataUrl: watermarkedThumbnail,
+    watermarkedThumbnail,
+    forensicImage,
     mimeType: 'image/jpeg',
     width: targetWidth,
     height: targetHeight,
     metadata,
-    rawSourceDataUrl,
+    rawSourceDataUrl: forensicImage,
   };
 }
 
 /**
- * Re-stamps an already captured photo cleanly from its in-memory unwatermarked frame
- * when the citizen updates their GPS lock or switches to a manual locality after capture.
+ * Re-stamps an already captured photo cleanly from its sharp un-watermarked forensic frame
+ * when the citizen updates their GPS lock or switches to a manual locality after capture,
+ * preserving the original un-watermarked `forensicImage` verbatim.
  *
- * @param existing - Existing CapturedEvidence containing rawSourceDataUrl.
+ * @param existing - Existing CapturedEvidence containing forensicImage / rawSourceDataUrl.
  * @param nextLocalityName - Updated Pune/PCMC locality name.
  * @param nextCoordinates - Updated live GPS coordinates (or null when manual).
  * @param nextLocationSource - Updated source ('GPS LOCKED' | 'MANUAL LOCALITY').
@@ -312,14 +344,14 @@ export function reWatermarkCapturedEvidence(
   nextCoordinates: GpsCoordinates | null,
   nextLocationSource: LocationSource
 ): Promise<CapturedEvidence> {
+  const sourceDataUrl = existing.forensicImage || existing.rawSourceDataUrl;
   logFunctionCall('watermarkCanvas', 'reWatermarkCapturedEvidence', {
     previousLocality: existing.metadata.localityName,
     nextLocalityName,
     nextLocationSource,
-    hasRawSource: Boolean(existing.rawSourceDataUrl),
+    hasRawSource: Boolean(sourceDataUrl),
   });
 
-  const sourceDataUrl = existing.rawSourceDataUrl;
   if (!sourceDataUrl) {
     return Promise.reject(
       new Error('Original photo frame is unavailable. Please retake the photo to update the stamp.')
@@ -340,7 +372,8 @@ export function reWatermarkCapturedEvidence(
           nextCoordinates,
           existing.metadata.verificationMode,
           nextLocationSource,
-          preserveDate
+          preserveDate,
+          sourceDataUrl
         );
         resolve(restamped);
       } catch (err) {

@@ -64,12 +64,24 @@ export type ComplaintStatus =
 /** Supported BCP-47 speech recognition languages for multilingual citizen intake. */
 export type VoiceLanguageCode = 'mr-IN' | 'hi-IN' | 'en-IN';
 
-/** AI authenticity check verdict returned by the Spoof Guard. */
+/** Strict forensic authenticity verdict returned by the upgraded Spoof Guard. */
+export type ForensicAuthenticityVerdict = 'REJECTED' | 'NEEDS_REVIEW' | 'VERIFIED';
+
+/** AI authenticity check verdict label (supports both strict forensic enum and legacy stored records). */
 export type AuthenticityVerdict =
+  | ForensicAuthenticityVerdict
   | 'Verified Real-World Civic Issue'
   | 'Rejected: AI-Generated Image'
   | 'Rejected: Digital Screen / Monitor Photo'
   | 'Rejected: Unrelated / Selfie / Non-Civic';
+
+/** Structured pixel-level forensic inspection flags audited before deciding verdict. */
+export interface ForensicSpoofFlags {
+  moireOrPixelGrid: boolean;
+  screenGlareOrBacklight: boolean;
+  visibleDeviceEdgeOrUI: boolean;
+  aiGeneratedOrUnrelated: boolean;
+}
 
 /** Geographic coordinates captured via browser geolocation. */
 export interface GpsCoordinates {
@@ -119,14 +131,19 @@ export interface WatermarkMetadata {
   verificationMode: CaptureVerificationMode;
 }
 
-/** Watermarked evidence photo produced by the HTML5 canvas processor. */
+/** Dual-resolution evidence capture produced by the HTML5 canvas processor. */
 export interface CapturedEvidence {
+  /** Compressed watermarked thumbnail (max 800px, JPEG 0.7) for UI preview, download, and localStorage tickets. */
   dataUrl: string;
+  /** Explicit alias for the compressed watermarked thumbnail (max 800px, JPEG 0.7). */
+  watermarkedThumbnail: string;
+  /** Sharp un-watermarked frame (max 1280px, JPEG 0.92) sent strictly to Gemini for spoof inspection (never persisted in localStorage). */
+  forensicImage: string;
   mimeType: 'image/jpeg';
   width: number;
   height: number;
   metadata: WatermarkMetadata;
-  /** In-memory unwatermarked scaled frame for instant re-stamping when location changes (never persisted). */
+  /** In-memory unwatermarked frame reference for instant re-stamping when location changes (never persisted). */
   rawSourceDataUrl?: string;
 }
 
@@ -250,10 +267,16 @@ export interface BilingualFormalDrafts {
   marathi: string;
 }
 
-/** Rejection payload when the AI Authenticity & Spoof Guard blocks a non-genuine image. */
+/** Rejection payload when the strict AI Authenticity & Spoof Guard blocks a non-genuine image. */
 export interface AuthenticityRejectionResult {
+  authenticityVerdict: 'REJECTED';
   verdict: AuthenticityVerdict;
+  rejectionHeadline: string;
+  rejectionReason: string;
+  visualInspectionNote: string;
+  /** Legacy alias kept in sync with rejectionReason. */
   reason: string;
+  forensicFlags: ForensicSpoofFlags;
   modelUsed: string;
   usedFallbackModel: boolean;
 }
@@ -263,6 +286,8 @@ export interface ComplaintRoutingResult {
   isAuthenticCivicIssue: true;
   authenticityVerdict: AuthenticityVerdict;
   authenticityReason: string;
+  visualInspectionNote?: string;
+  forensicFlags?: ForensicSpoofFlags;
   issueCategory: CivicIssueCategory;
   responsibleAuthority: ResponsibleAuthority;
   authorityDepartment: string;
@@ -290,11 +315,15 @@ export type VerifyComplaintApiResponse =
   | {
       ok: true;
       authentic: true;
+      modelUsed: string;
+      usedFallbackModel: boolean;
       routing: ComplaintRoutingResult;
     }
   | {
       ok: true;
       authentic: false;
+      modelUsed: string;
+      usedFallbackModel: boolean;
       rejection: AuthenticityRejectionResult;
     };
 
@@ -364,6 +393,15 @@ export interface CivicComplaintRecord {
   resolutionNote?: string;
   resolvedAtIso?: string;
   isSeedSample?: boolean;
+  /** Natural Pune/PCMC civic Marathi ticket-level display fields (used when lang === 'mr'). */
+  titleMr?: string;
+  summaryMr?: string;
+  addressMr?: string;
+  escalationNoteMr?: string;
+  wardLabelMr?: string;
+  authorityLabelMr?: string;
+  departmentNameMr?: string;
+  resolutionNoteMr?: string;
   routing: ComplaintRoutingResult | null;
   errorNote?: string;
 }

@@ -41,11 +41,14 @@ import {
   formatCountdownRemaining,
   formatDateTimeForLang,
   formatNumberForLang,
+  formatSlaWindowTagForLang,
   getLocalizedAuthorityLabel,
   getLocalizedCategoryLabel,
+  getLocalizedDepartmentName,
   getLocalizedLocalityName,
   getLocalizedTierCode,
   getLocalizedVerificationMode,
+  getLocalizedWardLabel,
 } from '../i18n/translations.ts';
 import {
   EscalationApiError,
@@ -268,6 +271,33 @@ export function ComplaintListItem({
       ? 'नागरी तक्रार (तपासणी प्रलंबित)'
       : 'Civic Grievance (Pending AI Triage)';
 
+  const localizedCardTitle =
+    lang === 'mr' && complaint.titleMr ? complaint.titleMr : localizedCategory;
+
+  const localizedAuthority = routing
+    ? lang === 'mr' && complaint.authorityLabelMr
+      ? complaint.authorityLabelMr
+      : getLocalizedAuthorityLabel(routing.responsibleAuthority, lang)
+    : lang === 'mr'
+      ? 'पुणे / पिंपरी-चिंचवड'
+      : 'Pune / PCMC';
+
+  const localizedDepartment = routing
+    ? lang === 'mr' && complaint.departmentNameMr
+      ? complaint.departmentNameMr
+      : getLocalizedDepartmentName(routing.authorityDepartment, lang)
+    : lang === 'mr'
+      ? 'नागरी विभाग'
+      : 'Civic Department';
+
+  const localizedAddressLine =
+    lang === 'mr'
+      ? complaint.addressMr ||
+        complaint.wardLabelMr ||
+        getLocalizedWardLabel(complaint.localityName, complaint.wardLabel, 'mr')
+      : complaint.streetLabel ||
+        getLocalizedWardLabel(complaint.localityName, complaint.wardLabel, 'en');
+
   const localizedCountdownText = isResolved
     ? lang === 'mr'
       ? 'थांबला · सुटली'
@@ -277,6 +307,8 @@ export function ComplaintListItem({
         isAwaitingCheckIn || countdown.remainingMs <= 0,
         lang
       );
+
+  const localizedWindowTag = formatSlaWindowTagForLang(countdown.totalWindowHours, lang);
 
   // Semantic status badge styling
   let statusBadgeClasses = 'border-blue-200 bg-blue-50 text-blue-800';
@@ -358,7 +390,7 @@ export function ComplaintListItem({
           <div className="flex flex-wrap items-start justify-between gap-2.5">
             <div className="space-y-1 min-w-0">
               <h3 className="text-base sm:text-lg font-bold text-slate-900 leading-snug">
-                {localizedCategory}
+                {localizedCardTitle}
               </h3>
               <p className="text-xs text-slate-500 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                 <span className="font-mono font-semibold text-slate-700 tabular-nums">
@@ -381,6 +413,11 @@ export function ComplaintListItem({
                   {getLocalizedVerificationMode(complaint.verificationMode, lang)}
                 </span>
               </p>
+              {localizedAddressLine && (
+                <p className="text-xs text-slate-500 leading-snug">
+                  {localizedAddressLine}
+                </p>
+              )}
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
@@ -422,21 +459,17 @@ export function ComplaintListItem({
               <Building2 className="w-4 h-4 text-slate-500 shrink-0" />
               <div className="min-w-0">
                 <span className="font-semibold text-slate-900">
-                  {routing
-                    ? getLocalizedAuthorityLabel(routing.responsibleAuthority, lang)
-                    : lang === 'mr'
-                      ? 'पुणे / पिंपरी-चिंचवड'
-                      : 'Pune / PCMC'}
+                  {localizedAuthority}
                 </span>{' '}
                 <span className="text-slate-500 text-xs">
-                  ({routing?.authorityDepartment ?? (lang === 'mr' ? 'नागरी विभाग' : 'Civic Department')})
+                  ({localizedDepartment})
                 </span>
               </div>
             </div>
 
             {/* Live Ticking Countdown (Stops on awaiting_checkin & resolved) */}
             <div
-              className={`inline-flex items-center gap-2 rounded-lg border px-2.5 py-1 text-xs shrink-0 ${
+              className={`inline-flex flex-wrap items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs shrink-0 ${
                 isResolved
                   ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
                   : isAwaitingCheckIn
@@ -459,16 +492,25 @@ export function ComplaintListItem({
               <span className="font-mono font-bold tabular-nums">
                 {localizedCountdownText}
               </span>
+              {!isResolved && (
+                <span className="font-mono text-[11px] tabular-nums text-slate-500">
+                  {localizedWindowTag}
+                </span>
+              )}
             </div>
           </div>
 
           {/* Bilingual Summary / Description */}
-          <div className="space-y-1 text-sm text-slate-700 leading-relaxed">
+          <div className="space-y-1.5 text-sm text-slate-700 leading-relaxed">
             {routing ? (
               lang === 'mr' ? (
                 <>
-                  <p>{routing.summaryMarathi}</p>
-                  <p className="text-slate-500 text-xs">{routing.summaryEnglish}</p>
+                  <p>{complaint.summaryMr || routing.summaryMarathi || complaint.complaintText}</p>
+                  {!isResolved && complaint.escalationNoteMr && (
+                    <p className="text-xs text-slate-500 leading-relaxed">
+                      {complaint.escalationNoteMr}
+                    </p>
+                  )}
                 </>
               ) : (
                 <>
@@ -479,7 +521,11 @@ export function ComplaintListItem({
                 </>
               )
             ) : (
-              <p>{complaint.complaintText}</p>
+              <p>
+                {lang === 'mr'
+                  ? complaint.summaryMr || complaint.complaintText
+                  : complaint.complaintText}
+              </p>
             )}
           </div>
 
@@ -495,12 +541,14 @@ export function ComplaintListItem({
                     : ''}
                 </span>
               </p>
-              {complaint.resolutionNote && (
+              {(complaint.resolutionNote || complaint.resolutionNoteMr) && (
                 <p className="text-emerald-900">
                   <strong className="font-semibold">
                     {t.ticketCard.resolutionNotePrefix}
                   </strong>{' '}
-                  {complaint.resolutionNote}
+                  {lang === 'mr' && complaint.resolutionNoteMr
+                    ? complaint.resolutionNoteMr
+                    : complaint.resolutionNote}
                 </p>
               )}
             </div>

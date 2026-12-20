@@ -27,7 +27,7 @@ import {
   getTierWindowHoursFromSchedule,
 } from './clusterDetection.ts';
 import { logFunctionCall } from './logger.ts';
-import { createDighiSampleSeedTicket } from './sampleSeedTicket.ts';
+import { createInitialSeedTickets } from './sampleSeedTicket.ts';
 
 /**
  * Generates a readable NagarSetu ticket reference ID (e.g., NS-2026-4821).
@@ -134,8 +134,112 @@ function normalizeStoredRecord(item: Partial<CivicComplaintRecord>): CivicCompla
 }
 
 /**
- * Loads all saved civic complaint records from localStorage, seeding 1 realistic open
- * Dighi Ward sample ticket (starting at Tier 1) on very first visit.
+ * Ticket-level localized Marathi and metadata fields eligible for safe startup backfill
+ * on matching seeded ticket IDs without altering any live user progress.
+ */
+const MERGEABLE_SEED_TRANSLATION_FIELDS = [
+  'titleMr',
+  'summaryMr',
+  'addressMr',
+  'escalationNoteMr',
+  'wardLabelMr',
+  'authorityLabelMr',
+  'departmentNameMr',
+  'resolutionNoteMr',
+  'wardLabel',
+  'streetLabel',
+] as const;
+
+/**
+ * Safely compares tickets loaded from localStorage against the initial seeded tickets array
+ * by matching ticket `id`. For any matching seeded ticket ID, merges in missing `*Mr` fields
+ * (and missing Marathi draft/summary copies) WITHOUT overwriting live user progress
+ * (`currentTier`, `status`, `lifecycleStatus`, `passedTiers`, `tierStartedAt`, `tierDeadlineAt`,
+ * `resolutionNote`, `resolvedAtIso`, or `escalationLetters`).
+ *
+ * @param storedTickets - Normalized tickets loaded from localStorage.
+ * @param seedTickets - Current initial seeded demo tickets array.
+ * @returns Merged ticket list and boolean indicating whether any fields were backfilled.
+ */
+export function mergeSeededTicketTranslations(
+  storedTickets: CivicComplaintRecord[],
+  seedTickets: CivicComplaintRecord[]
+): { merged: CivicComplaintRecord[]; didBackfill: boolean } {
+  const seedById = new Map<string, CivicComplaintRecord>(
+    seedTickets.map((ticket) => [ticket.id, ticket])
+  );
+
+  let didBackfill = false;
+
+  const merged = storedTickets.map((stored) => {
+    const seed = seedById.get(stored.id);
+    if (!seed) {
+      return stored;
+    }
+
+    let recordChanged = false;
+    const updated: CivicComplaintRecord = { ...stored };
+
+    for (const field of MERGEABLE_SEED_TRANSLATION_FIELDS) {
+      const existingValue = updated[field];
+      const seedValue = seed[field];
+      if ((!existingValue || !existingValue.trim()) && seedValue) {
+        updated[field] = seedValue;
+        recordChanged = true;
+      }
+    }
+
+    // Also backfill missing Marathi summary/formal draft inside routing if absent
+    if (updated.routing && seed.routing) {
+      let routingChanged = false;
+      const nextRouting = {
+        ...updated.routing,
+        formalDrafts: { ...updated.routing.formalDrafts },
+      };
+
+      if (!nextRouting.summaryMarathi?.trim() && seed.routing.summaryMarathi) {
+        nextRouting.summaryMarathi = seed.routing.summaryMarathi;
+        routingChanged = true;
+      }
+      if (!nextRouting.formalDrafts.marathi?.trim() && seed.routing.formalDrafts.marathi) {
+        nextRouting.formalDrafts.marathi = seed.routing.formalDrafts.marathi;
+        routingChanged = true;
+      } else if (
+        nextRouting.formalDrafts.marathi?.includes('टियर १') &&
+        seed.routing.formalDrafts.marathi
+      ) {
+        nextRouting.formalDrafts.marathi = seed.routing.formalDrafts.marathi;
+        routingChanged = true;
+      }
+
+      if (routingChanged) {
+        updated.routing = nextRouting;
+        recordChanged = true;
+      }
+    }
+
+    if (recordChanged) {
+      didBackfill = true;
+      return updated;
+    }
+    return stored;
+  });
+
+  if (didBackfill) {
+    logFunctionCall('complaintStorage', 'mergeSeededTicketTranslations', {
+      storedCount: storedTickets.length,
+      seedCount: seedTickets.length,
+      didBackfill,
+    });
+  }
+
+  return { merged, didBackfill };
+}
+
+/**
+ * Loads all saved civic complaint records from localStorage, seeding the initial demo
+ * tickets array on very first visit, and safely merging missing `*Mr` translation fields
+ * into any cached seeded tickets without overwriting live user progress.
  *
  * @returns Array of CivicComplaintRecord items sorted newest-first.
  */
@@ -150,26 +254,35 @@ export function loadStoredComplaints(): CivicComplaintRecord[] {
       if (Array.isArray(parsed)) {
         const normalized = (parsed as Partial<CivicComplaintRecord>[]).map(normalizeStoredRecord);
         if (normalized.length === 0 && !hasSeededBefore) {
-          const seed = createDighiSampleSeedTicket();
+          const initialSeeds = createInitialSeedTickets();
           window.localStorage.setItem(STORAGE_KEYS.seedInitialized, 'true');
-          saveStoredComplaints([seed]);
-          return [seed];
+          saveStoredComplaints(initialSeeds);
+          return initialSeeds;
         }
-        return normalized;
+
+        // Safely backfill any missing Marathi translation fields on cached seeded tickets
+        const { merged, didBackfill } = mergeSeededTicketTranslations(
+          normalized,
+          createInitialSeedTickets()
+        );
+        if (didBackfill) {
+          saveStoredComplaints(merged);
+        }
+        return merged;
       }
     }
 
     if (!hasSeededBefore) {
-      const seed = createDighiSampleSeedTicket();
+      const initialSeeds = createInitialSeedTickets();
       window.localStorage.setItem(STORAGE_KEYS.seedInitialized, 'true');
-      saveStoredComplaints([seed]);
-      return [seed];
+      saveStoredComplaints(initialSeeds);
+      return initialSeeds;
     }
 
     return [];
   } catch (error) {
     console.warn('[WARN][complaintStorage] Failed to load stored complaints:', error);
-    return [createDighiSampleSeedTicket()];
+    return createInitialSeedTickets();
   }
 }
 

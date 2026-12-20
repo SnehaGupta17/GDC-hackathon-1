@@ -19,12 +19,15 @@
 import { SUPPORTED_LOCALITIES } from '../config/appConfig.ts';
 import type {
   AuthenticityVerdict,
+  AuthorityEscalationMap,
   CaptureVerificationMode,
   CivicIssueCategory,
   ComplaintSeverity,
   EscalationTierLevel,
   ResponsibleAuthority,
   SlaEffortGroup,
+  SlaSchedule,
+  Tier0GroundContact,
   UiLanguage,
 } from '../types/complaint.ts';
 
@@ -91,11 +94,12 @@ export function formatDurationForLang(durationMs: number, lang: UiLanguage): str
 
 /**
  * Formats a live SLA countdown (milliseconds remaining) for English or Marathi display.
+ * In Marathi mode uses Devanagari numerals and concise civic units like "२दि ०३ ता ४८मि ०४ से".
  *
  * @param remainingMs - Remaining milliseconds until deadline.
  * @param isOverdue - Whether the deadline has passed.
  * @param lang - Active UI language.
- * @returns Localized countdown string.
+ * @returns Localized live countdown string.
  */
 export function formatCountdownRemaining(
   remainingMs: number,
@@ -103,7 +107,9 @@ export function formatCountdownRemaining(
   lang: UiLanguage
 ): string {
   if (isOverdue || remainingMs <= 0) {
-    return lang === 'mr' ? '० ता. ०० मि. · तपासणी प्रलंबित' : '0h 00m · Check-in due';
+    return lang === 'mr'
+      ? '० ता ००मि ०० से · तपासणी प्रलंबित'
+      : '00h 00m 00s · Check-in due';
   }
   const totalSeconds = Math.max(0, Math.floor(remainingMs / 1000));
   const days = Math.floor(totalSeconds / 86400);
@@ -114,21 +120,56 @@ export function formatCountdownRemaining(
 
   if (lang === 'mr') {
     if (days > 0) {
-      return `${toDevanagariDigits(days)} दि. ${toDevanagariDigits(pad(hours))} ता. ${toDevanagariDigits(pad(minutes))} मि. बाकी`;
+      return `${toDevanagariDigits(days)}दि ${toDevanagariDigits(pad(hours))} ता ${toDevanagariDigits(pad(minutes))}मि ${toDevanagariDigits(pad(seconds))} से`;
     }
     if (hours > 0) {
-      return `${toDevanagariDigits(hours)} ता. ${toDevanagariDigits(pad(minutes))} मि. ${toDevanagariDigits(pad(seconds))} से. बाकी`;
+      return `${toDevanagariDigits(hours)} ता ${toDevanagariDigits(pad(minutes))}मि ${toDevanagariDigits(pad(seconds))} से`;
     }
-    return `${toDevanagariDigits(minutes)} मि. ${toDevanagariDigits(pad(seconds))} से. बाकी`;
+    return `${toDevanagariDigits(minutes)}मि ${toDevanagariDigits(pad(seconds))} से`;
   }
 
   if (days > 0) {
-    return `${days}d ${pad(hours)}h ${pad(minutes)}m left`;
+    return `${days}d ${pad(hours)}h ${pad(minutes)}m ${pad(seconds)}s`;
   }
   if (hours > 0) {
-    return `${hours}h ${pad(minutes)}m ${pad(seconds)}s left`;
+    return `${pad(hours)}h ${pad(minutes)}m ${pad(seconds)}s`;
   }
-  return `${minutes}m ${pad(seconds)}s left`;
+  return `${pad(minutes)}m ${pad(seconds)}s`;
+}
+
+/**
+ * Formats a compact parenthesized SLA window tag such as "(७२तास मुदत)" in Marathi
+ * or "(72h SLA)" in English.
+ *
+ * @param windowHours - SLA window duration in hours.
+ * @param lang - Active UI language.
+ * @returns Localized SLA window tag string.
+ */
+export function formatSlaWindowTagForLang(windowHours: number, lang: UiLanguage): string {
+  const safeHours = Math.max(1, Math.round(windowHours));
+  if (lang === 'mr') {
+    return `(${toDevanagariDigits(safeHours)}तास मुदत)`;
+  }
+  return `(${safeHours}h SLA)`;
+}
+
+/**
+ * Replaces any stray English "Tier 0"–"Tier 3" labels inside dynamic text with
+ * Marathi "टप्पा ०"–"टप्पा ३" when Marathi mode is active.
+ *
+ * @param text - Raw display string that may contain "Tier 0/1/2/3".
+ * @param lang - Active UI language.
+ * @returns Localized string with zero stray English "Tier X" references in Marathi mode.
+ */
+export function localizeTierReferencesInText(text: string, lang: UiLanguage): string {
+  if (lang !== 'mr' || !text) {
+    return text;
+  }
+  return text
+    .replace(/\bTier\s*0\b/gi, 'टप्पा ०')
+    .replace(/\bTier\s*1\b/gi, 'टप्पा १')
+    .replace(/\bTier\s*2\b/gi, 'टप्पा २')
+    .replace(/\bTier\s*3\b/gi, 'टप्पा ३');
 }
 
 /**
@@ -409,8 +450,18 @@ export function getLocalizedAuthenticityVerdict(
   verdict: AuthenticityVerdict,
   lang: UiLanguage
 ): string {
-  if (lang !== 'mr') return verdict;
+  if (lang !== 'mr') {
+    const enMap: Partial<Record<AuthenticityVerdict, string>> = {
+      VERIFIED: 'Verified Real-World Civic Issue',
+      NEEDS_REVIEW: 'Needs Review · Low-Light / Blurry Photo',
+      REJECTED: 'Rejected by AI Authenticity & Spoof Guard',
+    };
+    return enMap[verdict] ?? verdict;
+  }
   const map: Record<AuthenticityVerdict, string> = {
+    VERIFIED: 'खरी नागरी समस्या प्रमाणित',
+    NEEDS_REVIEW: 'पुनरावलोकन आवश्यक · कमी प्रकाश / धूसर फोटो',
+    REJECTED: 'AI सत्यता तपासणीमध्ये नाकारले',
     'Verified Real-World Civic Issue': 'खरी नागरी समस्या प्रमाणित',
     'Rejected: AI-Generated Image': 'नाकारले: AI-निर्मित फोटो आढळला',
     'Rejected: Digital Screen / Monitor Photo': 'नाकारले: मोबाईल किंवा स्क्रीनचा फोटो आढळला',
@@ -436,6 +487,395 @@ export function formatDateTimeForLang(iso: string, lang: UiLanguage): string {
     minute: '2-digit',
   });
   return lang === 'mr' ? toDevanagariDigits(formatted) : formatted;
+}
+
+/** Marathi translations for canonical department names from appConfig.ts. */
+const DEPARTMENT_MARATHI_MAP: Record<string, string> = {
+  'MSEDCL Distribution & Fault Control Sub-Division':
+    'महावितरण वीज वितरण व बिघाड निवारण उपविभाग',
+  'PCMC Health & Solid Waste Management Dept':
+    'पीसीएमसी आरोग्य व घनकचरा व्यवस्थापन विभाग',
+  'PMC Solid Waste Management (SWM) Dept':
+    'पुणे मनपा घनकचरा व्यवस्थापन (SWM) विभाग',
+  'Municipal Solid Waste Management Dept':
+    'महापालिका घनकचरा व्यवस्थापन विभाग',
+  'PCMC Electrical & Street Lighting Dept':
+    'पीसीएमसी विद्युत व पथदिवे विभाग',
+  'PMC Electrical (Streetlight) Dept':
+    'पुणे मनपा विद्युत (पथदिवे) विभाग',
+  'Municipal Electrical Dept':
+    'महापालिका विद्युत विभाग',
+  'PCMC Water Supply & Drainage Maintenance Dept':
+    'पीसीएमसी पाणीपुरवठा व ड्रेनेज देखभाल विभाग',
+  'PMC Drainage & Water Supply Dept':
+    'पुणे मनपा ड्रेनेज व पाणीपुरवठा विभाग',
+  'Municipal Water & Drainage Dept':
+    'महापालिका पाणीपुरवठा व ड्रेनेज विभाग',
+  'PCMC Civil & Road Engineering Dept':
+    'पीसीएमसी स्थापत्य व रस्ते अभियांत्रिकी विभाग',
+  'PMC Road & Traffic Infrastructure Dept':
+    'पुणे मनपा रस्ते व वाहतूक पायाभूत विभाग',
+  'Municipal Road Dept':
+    'महापालिका रस्ते विभाग',
+  'PCMC Major Water Supply & Trunk Pipeline Division':
+    'पीसीएमसी मुख्य पाणीपुरवठा व जलवाहिनी विभाग',
+  'PMC Water Supply Project & Pipeline Division':
+    'पुणे मनपा पाणीपुरवठा प्रकल्प व जलवाहिनी विभाग',
+  'Municipal Water Supply Division':
+    'महापालिका पाणीपुरवठा विभाग',
+};
+
+/**
+ * Translates a canonical English department name into natural Pune/PCMC civic Marathi.
+ *
+ * @param deptName - Canonical English department string.
+ * @param lang - Active UI language.
+ * @returns Localized department name.
+ */
+export function getLocalizedDepartmentName(deptName: string, lang: UiLanguage): string {
+  if (lang !== 'mr' || !deptName) {
+    return deptName;
+  }
+  return DEPARTMENT_MARATHI_MAP[deptName] ?? deptName;
+}
+
+/** Marathi translations for official portal names. */
+const PORTAL_NAME_MARATHI_MAP: Record<string, string> = {
+  'Mahavitaran MSEDCL Web Self Service': 'महावितरण वेब सेल्फ सर्व्हिस (WSS) पोर्टल',
+  'PCMC Smart Sarathi Grievance Portal': 'पीसीएमसी स्मार्ट सारथी तक्रार पोर्टल',
+  'PMC Care Complaint Portal': 'पुणे मनपा (PMC Care) तक्रार पोर्टल',
+};
+
+/**
+ * Returns the localized official portal name.
+ *
+ * @param portalName - Canonical English portal name.
+ * @param lang - Active UI language.
+ * @returns Localized portal name.
+ */
+export function getLocalizedPortalName(portalName: string, lang: UiLanguage): string {
+  if (lang !== 'mr') {
+    return portalName;
+  }
+  return PORTAL_NAME_MARATHI_MAP[portalName] ?? portalName;
+}
+
+/**
+ * Returns localized Step 1 official portal filing instructions in Marathi or English.
+ *
+ * @param authority - Responsible authority (MSEDCL, PCMC, Pune PMC).
+ * @param portalName - Official portal name.
+ * @param portalCategory - Exact English dropdown category on the government portal.
+ * @param fallbackInstructions - Original English instructions string.
+ * @param lang - Active UI language.
+ * @returns Localized instructions copy.
+ */
+export function getLocalizedPortalInstructions(
+  authority: ResponsibleAuthority,
+  portalName: string,
+  portalCategory: string,
+  fallbackInstructions: string,
+  lang: UiLanguage
+): string {
+  if (lang !== 'mr') {
+    return fallbackInstructions;
+  }
+  const localizedPortal = getLocalizedPortalName(portalName, 'mr');
+  if (authority === 'MSEDCL') {
+    return `${localizedPortal} उघडा, तुमचा १२-अंकी ग्राहक क्रमांक (Consumer Number) टाका, खालील नेमकी तक्रार श्रेणी निवडा ("${portalCategory}"), आणि अधिकृत तक्रार मजकूर पेस्ट करून नोंदवा.`;
+  }
+  return `${localizedPortal} उघडा, खालील नेमकी तक्रार श्रेणी निवडा ("${portalCategory}"), वॉटरमार्क असलेला फोटो जोडा आणि अधिकृत मराठी/इंग्रजी मसुदा पेस्ट करा.`;
+}
+
+/**
+ * Returns localized WhatsApp dispatch channel label for PCMC, Pune PMC, or MSEDCL.
+ *
+ * @param authority - Responsible authority.
+ * @param fallbackLabel - Canonical English WhatsApp label.
+ * @param lang - Active UI language.
+ * @returns Localized WhatsApp label.
+ */
+export function getLocalizedWhatsappLabel(
+  authority: ResponsibleAuthority,
+  fallbackLabel: string,
+  lang: UiLanguage
+): string {
+  if (lang !== 'mr') {
+    return fallbackLabel;
+  }
+  if (authority === 'PCMC') {
+    return 'पीसीएमसी स्मार्ट सारथी WhatsApp / SMS (+९१ ९९२२५ ०१४५०)';
+  }
+  if (authority === 'Pune PMC') {
+    return 'पुणे मनपा (PMC Care) अधिकृत WhatsApp (+९१ ९६८९९ ००००२)';
+  }
+  return 'महावितरण उपविभाग बिघाड कक्ष (डेमो नमुना)';
+}
+
+/**
+ * Returns localized WhatsApp reminder guidance note for PCMC / Pune PMC.
+ *
+ * @param authority - Responsible authority.
+ * @param fallbackNote - Original English reminder note.
+ * @param lang - Active UI language.
+ * @returns Localized reminder text or undefined.
+ */
+export function getLocalizedWhatsappReminder(
+  authority: ResponsibleAuthority,
+  fallbackNote: string | undefined,
+  lang: UiLanguage
+): string | undefined {
+  if (!fallbackNote) {
+    return undefined;
+  }
+  if (lang !== 'mr') {
+    return fallbackNote;
+  }
+  if (authority === 'PCMC') {
+    return 'तुम्ही पीसीएमसी सारथीवर नोंदणीकृत नसल्यास, WhatsApp संदेशामध्ये तुमचे पूर्ण नाव आणि पत्ता अवश्य लिहा.';
+  }
+  if (authority === 'Pune PMC') {
+    return 'डाउनलोड केलेला वॉटरमार्क फोटो जोडा आणि PMC Care कडून प्रतिसादासाठी संदेशामध्ये तुमचे पूर्ण नाव व ईमेल आयडी अवश्य लिहा.';
+  }
+  return fallbackNote;
+}
+
+/**
+ * Returns localized Hinjewadi/corridor jurisdiction advisory note when present.
+ *
+ * @param localityName - Canonical locality name.
+ * @param fallbackNote - Original English jurisdiction note.
+ * @param lang - Active UI language.
+ * @returns Localized jurisdiction note or undefined.
+ */
+export function getLocalizedJurisdictionNote(
+  localityName: string,
+  fallbackNote: string | undefined,
+  lang: UiLanguage
+): string | undefined {
+  if (!fallbackNote) {
+    return undefined;
+  }
+  if (lang !== 'mr') {
+    return fallbackNote;
+  }
+  if (localityName.trim().toLowerCase() === 'hinjewadi') {
+    return 'हिंजवडी परिसर पीसीएमसी संलग्न / पीएमआरडीए ग्रामपंचायत क्षेत्रात येतो; कृपया पीसीएमसी स्मार्ट सारथी व स्थानिक हिंजवडी प्रभाग कक्षाशी समन्वय साधावा.';
+  }
+  return fallbackNote;
+}
+
+/**
+ * Builds a clean localized 4-tier SLA schedule summary line for Result Card overview.
+ *
+ * @param slaSchedule - Problem-adaptive SlaSchedule object.
+ * @param lang - Active UI language.
+ * @returns Localized summary line with zero stray English "Tier X" labels in Marathi mode.
+ */
+export function getLocalizedSlaScheduleSummary(
+  slaSchedule: SlaSchedule,
+  lang: UiLanguage
+): string {
+  if (lang !== 'mr') {
+    return slaSchedule.summaryLine;
+  }
+  const w0 = getLocalizedWindowLabel(slaSchedule.tiers.tier0.windowLabel, 'mr');
+  const w1 = getLocalizedWindowLabel(slaSchedule.tiers.tier1.windowLabel, 'mr');
+  const w2 = getLocalizedWindowLabel(slaSchedule.tiers.tier2.windowLabel, 'mr');
+  const w3 = getLocalizedWindowLabel(slaSchedule.tiers.tier3.windowLabel, 'mr');
+
+  if (slaSchedule.effortGroup === 'Fast-Fix Daily Issues') {
+    return `टप्पा ० (${w0} थेट निवारण) → टप्पा १ (${w1} विभाग कार्यवाही) → टप्पा २ (${w2} प्रभाग अधिकारी व नगरसेवक) → टप्पा ३ (${w3} स्थानिक आमदार)`;
+  }
+  if (slaSchedule.effortGroup === 'Medium-Repair Issues') {
+    return `टप्पा ० (${w0} जागेवर पाहणी) → टप्पा १ (${w1} विभाग दुरुस्ती) → टप्पा २ (${w2} प्रभाग अधिकारी व नगरसेवक) → टप्पा ३ (${w3} स्थानिक आमदार)`;
+  }
+  return `टप्पा ० (${w0} पाहणी व सुरक्षा बॅरिकेड) → टप्पा १ (${w1} कार्यादेश व काम) → टप्पा २ (${w2} प्रभाग अधिकारी व नगरसेवक पाठपुरावा) → टप्पा ३ (${w3} स्थानिक आमदार)`;
+}
+
+/** Localized MSEDCL Tier 0 text bundle. */
+export interface LocalizedMsedclTier0Copy {
+  name: string;
+  role: string;
+  phoneDisplay: string;
+  actionGoal: string;
+  missedCallNote: string;
+  smsHelperNote: string;
+  missedCallDisplay: string;
+  tollFreePrimaryDisplay: string;
+  tollFreeAlternates: string;
+  smsNumber: string;
+}
+
+/**
+ * Localizes all MSEDCL Tier 0 lineman, missed-call, helpline, and SMS instructions.
+ *
+ * @param tier0 - Tier0GroundContact object from authorityMap.
+ * @param lang - Active UI language.
+ * @returns Localized strings for Tier 0 MSEDCL card.
+ */
+export function getLocalizedMsedclTier0Copy(
+  tier0: Tier0GroundContact,
+  lang: UiLanguage
+): LocalizedMsedclTier0Copy {
+  const instant = tier0.msedclInstantActions;
+  if (lang !== 'mr') {
+    return {
+      name: tier0.name,
+      role: tier0.role,
+      phoneDisplay: tier0.phoneDisplay,
+      actionGoal: tier0.actionGoal,
+      missedCallNote: instant?.missedCallNote ?? '',
+      smsHelperNote: instant?.smsHelperNote ?? '',
+      missedCallDisplay: instant?.missedCallDisplay ?? '022-5089-7100',
+      tollFreePrimaryDisplay: instant?.tollFreePrimaryDisplay ?? '1912',
+      tollFreeAlternates: instant?.tollFreeAlternates.join(', ') ?? '',
+      smsNumber: instant?.smsNumber ?? '9930399303',
+    };
+  }
+  return {
+    name: 'सुरेश देशमुख (डेमो नमुना)',
+    role: 'महावितरण सब-स्टेशन लाइनमन / फीडर पर्यवेक्षक',
+    phoneDisplay: '+९१ ९८२२० XXXXX (नमुना)',
+    actionGoal:
+      'थेट फीडर / वीज पुरवठा बिघाड दुरुस्ती (मिस्ड कॉल, २४×७ हेल्पलाइन किंवा स्थानिक लाइनमन संपर्क)',
+    missedCallNote: 'तुमच्या महावितरणकडे नोंदणीकृत मोबाईल क्रमांकावरून मिस्ड कॉल द्या',
+    smsHelperNote:
+      "पाठवण्यापूर्वी '<12-digit Consumer Number>' ऐवजी तुमचा खरा १२-अंकी महावितरण ग्राहक क्रमांक टाका.",
+    missedCallDisplay: toDevanagariDigits(instant?.missedCallDisplay ?? '022-5089-7100'),
+    tollFreePrimaryDisplay: toDevanagariDigits(instant?.tollFreePrimaryDisplay ?? '1912'),
+    tollFreeAlternates: toDevanagariDigits(instant?.tollFreeAlternates.join(', ') ?? ''),
+    smsNumber: toDevanagariDigits(instant?.smsNumber ?? '9930399303'),
+  };
+}
+
+/** Marathi lookup table for Tier 2 Ward Officers / Nagarsevaks and Tier 3 MLAs across all 6 localities. */
+interface LocalizedOfficialsBundle {
+  wardOfficerName: string;
+  nagarsevakName: string;
+  wardOfficeDetails: string;
+  wardPhoneDisplay: string;
+  mlaName: string;
+  constituency: string;
+  mlaOfficeDetails: string;
+  mlaPhoneDisplay: string;
+}
+
+const LOCALITY_OFFICIALS_MARATHI_MAP: Record<string, LocalizedOfficialsBundle> = {
+  Dighi: {
+    wardOfficerName: 'श्री. प्रदीप कुलकर्णी (नमुना प्रभाग अधिकारी)',
+    nagarsevakName: 'श्रीम. सुनीता जगताप (नमुना स्थानिक नगरसेवक)',
+    wardOfficeDetails: 'पीसीएमसी ई-झोन क्षेत्रीय प्रभाग कार्यालय, दिघी-आळंदी रोड',
+    wardPhoneDisplay: '+९१ ९८२२० XXXXX (नमुना)',
+    mlaName: 'मा. आमदार कार्यालय — भोसरी मतदारसंघ (नमुना)',
+    constituency: 'भोसरी विधानसभा मतदारसंघ (पीसीएमसी)',
+    mlaOfficeDetails: 'मतदारसंघ जनसंपर्क व तक्रार कक्ष, लांडेवाडी-भोसरी',
+    mlaPhoneDisplay: '+९१ ९८२२० XXXXX (नमुना)',
+  },
+  Bhosari: {
+    wardOfficerName: 'श्री. राजेश्वर पाटील (नमुना प्रभाग अधिकारी)',
+    nagarsevakName: 'श्री. महेश लांडगे कक्ष (नमुना स्थानिक नगरसेवक)',
+    wardOfficeDetails: 'पीसीएमसी सी-झोन क्षेत्रीय प्रभाग कार्यालय, भोसरी एमआयडीसी',
+    wardPhoneDisplay: '+९१ ९८२२० XXXXX (नमुना)',
+    mlaName: 'मा. आमदार कार्यालय — भोसरी मतदारसंघ (नमुना)',
+    constituency: 'भोसरी विधानसभा मतदारसंघ (पीसीएमसी)',
+    mlaOfficeDetails: 'मतदारसंघ जनसंपर्क व तक्रार कक्ष, भोसरी चौक',
+    mlaPhoneDisplay: '+९१ ९८२२० XXXXX (नमुना)',
+  },
+  Shivajinagar: {
+    wardOfficerName: 'श्रीम. वंदना देशपांडे (नमुना प्रभाग अधिकारी)',
+    nagarsevakName: 'श्री. मिलिंद जोशी (नमुना स्थानिक नगरसेवक)',
+    wardOfficeDetails: 'पुणे मनपा घोले रोड क्षेत्रीय प्रभाग कार्यालय, शिवाजीनगर',
+    wardPhoneDisplay: '+९१ ९८२२० XXXXX (नमुना)',
+    mlaName: 'मा. आमदार कार्यालय — शिवाजीनगर मतदारसंघ (नमुना)',
+    constituency: 'शिवाजीनगर विधानसभा मतदारसंघ (पुणे)',
+    mlaOfficeDetails: 'मतदारसंघ तक्रार कक्ष, जंगली महाराज रोड',
+    mlaPhoneDisplay: '+९१ ९८२२० XXXXX (नमुना)',
+  },
+  Hinjewadi: {
+    wardOfficerName: 'श्री. संतोष गायकवाड (नमुना प्रभाग / कॉरिडॉर अधिकारी)',
+    nagarsevakName: 'श्रीम. प्रिया पवार (नमुना स्थानिक लोकप्रतिनिधी)',
+    wardOfficeDetails: 'हिंजवडी प्रभाग कार्यालय / पीसीएमसी-पीएमआरडीए आयटी कॉरिडॉर कक्ष',
+    wardPhoneDisplay: '+९१ ९८२२० XXXXX (नमुना)',
+    mlaName: 'मा. आमदार कार्यालय — भोर-मुळशी / हिंजवडी कॉरिडॉर (नमुना)',
+    constituency: 'मुळशी / हिंजवडी आयटी कॉरिडॉर विधानसभा विभाग',
+    mlaOfficeDetails: 'मतदारसंघ नागरी समन्वय कार्यालय, फेज १ हिंजवडी',
+    mlaPhoneDisplay: '+९१ ९८२२० XXXXX (नमुना)',
+  },
+  Kothrud: {
+    wardOfficerName: 'श्री. अमोल गोखले (नमुना प्रभाग अधिकारी)',
+    nagarsevakName: 'श्रीम. माधुरी सहस्रबुद्धे (नमुना स्थानिक नगरसेवक)',
+    wardOfficeDetails: 'पुणे मनपा कोथरूड-बावधन क्षेत्रीय प्रभाग कार्यालय, पौड रोड',
+    wardPhoneDisplay: '+९१ ९८२२० XXXXX (नमुना)',
+    mlaName: 'मा. आमदार कार्यालय — कोथरूड मतदारसंघ (नमुना)',
+    constituency: 'कोथरूड विधानसभा मतदारसंघ (पुणे)',
+    mlaOfficeDetails: 'मतदारसंघ जनसंपर्क कार्यालय, कर्वे पुतळा रोड, कोथरूड',
+    mlaPhoneDisplay: '+९१ ९८२२० XXXXX (नमुना)',
+  },
+  'Wadgaon Sheri': {
+    wardOfficerName: 'श्री. नितीन भोसले (नमुना प्रभाग अधिकारी)',
+    nagarsevakName: 'श्री. सचिन टिंगरे कक्ष (नमुना स्थानिक नगरसेवक)',
+    wardOfficeDetails: 'पुणे मनपा नगर रोड-वडगाव शेरी क्षेत्रीय प्रभाग कार्यालय',
+    wardPhoneDisplay: '+९१ ९८२२० XXXXX (नमुना)',
+    mlaName: 'मा. आमदार कार्यालय — वडगाव शेरी मतदारसंघ (नमुना)',
+    constituency: 'वडगाव शेरी विधानसभा मतदारसंघ (पुणे)',
+    mlaOfficeDetails: 'मतदारसंघ नागरिक कक्ष, नगर रोड, वडगाव शेरी',
+    mlaPhoneDisplay: '+९१ ९८२२० XXXXX (नमुना)',
+  },
+};
+
+/**
+ * Returns localized Tier 2 (Ward Officer & Nagarsevak) and Tier 3 (MLA) official details.
+ *
+ * @param localityName - Canonical locality English name.
+ * @param authorityMap - AuthorityEscalationMap attached to the complaint.
+ * @param lang - Active UI language.
+ * @returns Localized official names, offices, constituencies, and phone displays.
+ */
+export function getLocalizedLocalityOfficials(
+  localityName: string,
+  authorityMap: AuthorityEscalationMap,
+  lang: UiLanguage
+): LocalizedOfficialsBundle {
+  if (lang === 'mr') {
+    const matchKey = Object.keys(LOCALITY_OFFICIALS_MARATHI_MAP).find(
+      (key) => key.toLowerCase() === localityName.trim().toLowerCase()
+    );
+    if (matchKey) {
+      return LOCALITY_OFFICIALS_MARATHI_MAP[matchKey];
+    }
+  }
+  return {
+    wardOfficerName: authorityMap.tier2.wardOfficerName,
+    nagarsevakName: authorityMap.tier2.nagarsevakName,
+    wardOfficeDetails: authorityMap.tier2.wardOfficeDetails,
+    wardPhoneDisplay: authorityMap.tier2.phoneDisplay,
+    mlaName: authorityMap.tier3.mlaName,
+    constituency: authorityMap.tier3.constituency,
+    mlaOfficeDetails: authorityMap.tier3.officeDetails,
+    mlaPhoneDisplay: authorityMap.tier3.phoneDisplay ?? '',
+  };
+}
+
+/**
+ * Translates an EscalationLetterRecord's recipientRole string cleanly into Marathi,
+ * replacing English tier codes and official role titles.
+ *
+ * @param role - Stored recipientRole string from escalation letter.
+ * @param lang - Active UI language.
+ * @returns Localized recipient role string.
+ */
+export function getLocalizedRecipientRole(role: string, lang: UiLanguage): string {
+  if (lang !== 'mr' || !role) {
+    return role;
+  }
+  return localizeTierReferencesInText(role, 'mr')
+    .replace(/Ward Officer & Local Nagarsevak/gi, 'प्रभाग अधिकारी व स्थानिक नगरसेवक')
+    .replace(/Ward Escalation/gi, 'प्रभाग स्तरीय वाढीव तक्रार')
+    .replace(/Constituency MLA/gi, 'मतदारसंघ आमदार')
+    .replace(/Final Public \/ MLA Reminder/gi, 'अंतिम सार्वजनिक / आमदार स्मरणपत्र')
+    .replace(/Department Portal Escalation/gi, 'अधिकृत विभाग पोर्टल वाढीव तक्रार')
+    .replace(/\(Sample\)/gi, '(नमुना)');
 }
 
 /** Strongly-typed UI dictionary structure shared by English and Marathi locales. */
@@ -472,6 +912,13 @@ export interface TranslationDictionary {
     readyHint: string;
     spoofRejectedTitle: string;
     spoofRejectedSubtitle: string;
+    spoofBlockedBadge: string;
+    visualInspectionNoteLabel: string;
+    spoofQueueReminder: string;
+    retakeLiveCivicPhoto: string;
+    needsReviewBadge: string;
+    auditedByModelPrefix: string;
+    fallbackBadgeSuffix: string;
     retakeClearPhoto: string;
     fallbackTitle: string;
     retryVerification: string;
@@ -788,6 +1235,14 @@ export const TRANSLATIONS: Record<UiLanguage, TranslationDictionary> = {
       spoofRejectedTitle: 'Submission Blocked by AI Authenticity Guard',
       spoofRejectedSubtitle:
         'To prevent fake complaints, NagarSetu only accepts real-world civic photos. No ticket was created.',
+      spoofBlockedBadge: 'AI Authenticity & Spoof Guard · Submission Blocked',
+      visualInspectionNoteLabel: 'Visual Inspection Note:',
+      spoofQueueReminder:
+        'To keep Pune (PMC), Pimpri-Chinchwad (PCMC), and MSEDCL queues clean, only genuine real-world civic or utility photos are routed.',
+      retakeLiveCivicPhoto: 'Retake Live Civic Photo',
+      needsReviewBadge: 'Needs Review · Low-Light / Blurry Real-World Photo',
+      auditedByModelPrefix: 'Audited by',
+      fallbackBadgeSuffix: '(503 fallback)',
       retakeClearPhoto: 'Retake Genuine Photo',
       fallbackTitle: 'Verification Service Temporarily Unavailable',
       retryVerification: 'Retry Verification',
@@ -1118,6 +1573,14 @@ export const TRANSLATIONS: Record<UiLanguage, TranslationDictionary> = {
       spoofRejectedTitle: 'AI सत्यता तपासणीमध्ये फोटो नाकारला गेला',
       spoofRejectedSubtitle:
         'बनावट तक्रारी टाळण्यासाठी नगरसेतू फक्त प्रत्यक्ष नागरी समस्येचे खरे फोटो स्वीकारते. कोणतीही तक्रार नोंदवली गेली नाही.',
+      spoofBlockedBadge: 'AI सत्यता व बनावट प्रतिबंध · तक्रार थांबवली',
+      visualInspectionNoteLabel: 'दृश्य तपासणी नोंद:',
+      spoofQueueReminder:
+        'पुणे मनपा (PMC), पिंपरी-चिंचवड (PCMC) आणि महावितरणच्या तक्रार रांगा स्वच्छ व अचूक ठेवण्यासाठी फक्त प्रत्यक्ष नागरी किंवा वीज समस्येचे खरे फोटोच पुढे पाठवले जातात.',
+      retakeLiveCivicPhoto: 'पुन्हा थेट नागरी फोटो काढा',
+      needsReviewBadge: 'पुनरावलोकन आवश्यक · कमी प्रकाश / धूसर प्रत्यक्ष फोटो',
+      auditedByModelPrefix: 'तपासणी मॉडेल:',
+      fallbackBadgeSuffix: '(५०३ बॅकअप)',
       retakeClearPhoto: 'पुन्हा खरा फोटो काढा',
       fallbackTitle: 'तपासणी सेवा तात्पुरती उपलब्ध नाही',
       retryVerification: 'पुन्हा प्रयत्न करा',

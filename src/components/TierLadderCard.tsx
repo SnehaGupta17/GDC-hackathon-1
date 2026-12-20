@@ -52,11 +52,22 @@ import {
 import { findLocalityByName } from '../config/appConfig.ts';
 import { useLanguage } from '../context/LanguageContext.tsx';
 import {
+  formatSlaWindowTagForLang,
   getLocalizedAuthorityLabel,
+  getLocalizedDepartmentName,
   getLocalizedEffortGroup,
+  getLocalizedJurisdictionNote,
+  getLocalizedLocalityOfficials,
+  getLocalizedMsedclTier0Copy,
+  getLocalizedPortalInstructions,
+  getLocalizedPortalName,
+  getLocalizedSlaScheduleSummary,
   getLocalizedTierCode,
   getLocalizedTierRole,
+  getLocalizedWhatsappLabel,
+  getLocalizedWhatsappReminder,
   getLocalizedWindowLabel,
+  toDevanagariDigits,
 } from '../i18n/translations.ts';
 import type {
   AuthorityEscalationMap,
@@ -179,6 +190,34 @@ export function TierLadderCard({
   const isPmc = tier1.authority === 'Pune PMC';
   const isPcmc = tier1.authority === 'PCMC';
 
+  const localizedMsedclTier0 = getLocalizedMsedclTier0Copy(tier0, lang);
+  const localizedOfficials = getLocalizedLocalityOfficials(localityName, authorityMap, lang);
+  const localizedDeptName = getLocalizedDepartmentName(tier1.departmentName, lang);
+  const localizedPortalName = getLocalizedPortalName(tier1.portalName, lang);
+  const localizedPortalInstructions = getLocalizedPortalInstructions(
+    tier1.authority,
+    tier1.portalName,
+    tier1.portalCategoryToSelect,
+    tier1.portalInstructions,
+    lang
+  );
+  const localizedWhatsappLabel = getLocalizedWhatsappLabel(
+    tier1.authority,
+    tier1.whatsappLabel,
+    lang
+  );
+  const localizedWhatsappReminder = getLocalizedWhatsappReminder(
+    tier1.authority,
+    tier1.whatsappReminderNote,
+    lang
+  );
+  const localizedJurisdictionNote = getLocalizedJurisdictionNote(
+    localityName,
+    tier1.jurisdictionNote,
+    lang
+  );
+  const localizedSlaSummaryLine = getLocalizedSlaScheduleSummary(slaSchedule, lang);
+
   const ladderOrder: EscalationTierLevel[] =
     startingTier === 'Tier 0'
       ? ['Tier 0', 'Tier 1', 'Tier 2', 'Tier 3']
@@ -250,8 +289,8 @@ export function TierLadderCard({
     if (tier === 'Tier 0') {
       return {
         label: `${localizedTierCode} · ${localizedRole}`,
-        authorityTitle: `${tier0.name} (${tier0.role})`,
-        slaWindow: getLocalizedWindowLabel(slaSchedule.tiers.tier0.windowLabel, lang),
+        authorityTitle: `${localizedMsedclTier0.name} (${localizedMsedclTier0.role})`,
+        slaWindow: `${getLocalizedWindowLabel(slaSchedule.tiers.tier0.windowLabel, lang)} ${formatSlaWindowTagForLang(slaSchedule.tiers.tier0.windowHours, lang)}`,
         passedSummary: t.tierLadder.passedTier0Summary,
         lockedNextLine: t.tierLadder.lockedUnlockHint,
       };
@@ -260,9 +299,9 @@ export function TierLadderCard({
       return {
         label: isMsedcl
           ? `${localizedTierCode} · ${t.tierLadder.lockedTier1MsedclDesc}`
-          : `${localizedTierCode} · ${tier1.portalName}`,
-        authorityTitle: `${getLocalizedAuthorityLabel(tier1.authority, lang)} — ${tier1.departmentName}`,
-        slaWindow: getLocalizedWindowLabel(slaSchedule.tiers.tier1.windowLabel, lang),
+          : `${localizedTierCode} · ${localizedPortalName}`,
+        authorityTitle: `${getLocalizedAuthorityLabel(tier1.authority, lang)} — ${localizedDeptName}`,
+        slaWindow: `${getLocalizedWindowLabel(slaSchedule.tiers.tier1.windowLabel, lang)} ${formatSlaWindowTagForLang(slaSchedule.tiers.tier1.windowHours, lang)}`,
         passedSummary: t.tierLadder.passedTier1Summary,
         lockedNextLine: isMsedcl
           ? t.tierLadder.lockedTier1MsedclDesc
@@ -272,17 +311,17 @@ export function TierLadderCard({
     if (tier === 'Tier 2') {
       return {
         label: `${localizedTierCode} · ${localizedRole}`,
-        authorityTitle: `${tier2.wardOfficerName} · ${tier2.nagarsevakName}`,
-        slaWindow: getLocalizedWindowLabel(slaSchedule.tiers.tier2.windowLabel, lang),
+        authorityTitle: `${localizedOfficials.wardOfficerName} · ${localizedOfficials.nagarsevakName}`,
+        slaWindow: `${getLocalizedWindowLabel(slaSchedule.tiers.tier2.windowLabel, lang)} ${formatSlaWindowTagForLang(slaSchedule.tiers.tier2.windowHours, lang)}`,
         passedSummary: t.tierLadder.passedTier2Summary,
         lockedNextLine: t.tierLadder.lockedTier2Desc,
       };
     }
     return {
       label: `${localizedTierCode} · ${localizedRole}`,
-      authorityTitle: `${tier3.mlaName} (${tier3.constituency})`,
+      authorityTitle: `${localizedOfficials.mlaName} (${localizedOfficials.constituency})`,
       slaWindow: getLocalizedWindowLabel(slaSchedule.tiers.tier3.windowLabel, lang),
-      passedSummary: `${localizedTierCode} (${tier3.constituency})`,
+      passedSummary: `${localizedTierCode} (${localizedOfficials.constituency})`,
       lockedNextLine: t.tierLadder.lockedTier3Desc,
     };
   }
@@ -403,7 +442,7 @@ export function TierLadderCard({
             {getLocalizedEffortGroup(slaSchedule.effortGroup, lang)}
           </p>
           <p className="text-xs text-slate-600 leading-relaxed font-mono">
-            {slaSchedule.summaryLine}
+            {localizedSlaSummaryLine}
           </p>
         </div>
       )}
@@ -452,13 +491,18 @@ export function TierLadderCard({
                   {t.tierLadder.activeTierBadge} · {getLocalizedTierCode('Tier 0', lang)}
                 </span>
               </p>
-              <h4 className="text-base font-bold text-slate-900">{tier0.name}</h4>
-              <p className="text-xs sm:text-sm text-slate-700">{tier0.role}</p>
+              <h4 className="text-base font-bold text-slate-900">
+                {localizedMsedclTier0.name}
+              </h4>
+              <p className="text-xs sm:text-sm text-slate-700">
+                {localizedMsedclTier0.role}
+              </p>
             </div>
 
             <span className="font-mono text-xs font-semibold tabular-nums text-emerald-900 bg-white border border-emerald-200 rounded-lg px-2.5 py-1 whitespace-nowrap">
               {t.tierLadder.slaWindowPrefix}{' '}
-              {getLocalizedWindowLabel(tier0.slaWindowLabel, lang)}
+              {getLocalizedWindowLabel(tier0.slaWindowLabel, lang)}{' '}
+              {formatSlaWindowTagForLang(slaSchedule.tiers.tier0.windowHours, lang)}
             </span>
           </div>
 
@@ -468,10 +512,10 @@ export function TierLadderCard({
                 <strong className="font-semibold text-slate-900">
                   {t.tierLadder.msedclInstantHeading}:
                 </strong>{' '}
-                {tier0.actionGoal}
+                {localizedMsedclTier0.actionGoal}
               </p>
               <p className="font-mono tabular-nums text-slate-600">
-                {t.tierLadder.msedclLinemanLabel}: {tier0.phoneDisplay}
+                {t.tierLadder.msedclLinemanLabel}: {localizedMsedclTier0.phoneDisplay}
               </p>
             </div>
 
@@ -499,7 +543,7 @@ export function TierLadderCard({
                     {t.tierLadder.msedclMissedCallBtn}
                   </p>
                   <p className="text-[11px] text-slate-600 leading-relaxed">
-                    {tier0.msedclInstantActions.missedCallNote}
+                    {localizedMsedclTier0.missedCallNote}
                   </p>
                 </div>
                 <a
@@ -512,7 +556,7 @@ export function TierLadderCard({
                   <PhoneMissed className="w-4 h-4 shrink-0" />
                   <span>
                     {t.tierLadder.msedclMissedCallBtn} (
-                    {tier0.msedclInstantActions.missedCallDisplay})
+                    {localizedMsedclTier0.missedCallDisplay})
                   </span>
                 </a>
               </div>
@@ -526,7 +570,7 @@ export function TierLadderCard({
                   <p className="text-[11px] text-slate-600 leading-relaxed">
                     {t.tierLadder.msedclAlternateHelplines}{' '}
                     <span className="font-mono font-semibold text-slate-800 tabular-nums">
-                      {tier0.msedclInstantActions.tollFreeAlternates.join(', ')}
+                      {localizedMsedclTier0.tollFreeAlternates}
                     </span>
                   </p>
                 </div>
@@ -540,7 +584,7 @@ export function TierLadderCard({
                   <Phone className="w-4 h-4 shrink-0" />
                   <span>
                     {t.tierLadder.msedclHelplineBtn} (
-                    {tier0.msedclInstantActions.tollFreePrimaryDisplay})
+                    {localizedMsedclTier0.tollFreePrimaryDisplay})
                   </span>
                 </a>
               </div>
@@ -549,10 +593,10 @@ export function TierLadderCard({
               <div className="rounded-xl bg-white border border-slate-200 p-3.5 flex flex-col justify-between gap-2.5">
                 <div className="space-y-1">
                   <p className="text-xs font-bold text-slate-900">
-                    {t.tierLadder.msedclSmsBtn} ({tier0.msedclInstantActions.smsNumber})
+                    {t.tierLadder.msedclSmsBtn} ({localizedMsedclTier0.smsNumber})
                   </p>
                   <p className="text-[11px] text-slate-600 leading-relaxed">
-                    {tier0.msedclInstantActions.smsHelperNote}
+                    {localizedMsedclTier0.smsHelperNote}
                   </p>
                 </div>
                 <a
@@ -568,6 +612,10 @@ export function TierLadderCard({
               </div>
             </div>
           )}
+
+          <p className="text-[11px] text-slate-500 leading-relaxed">
+            {t.tierLadder.msedclSampleDisclaimer}
+          </p>
         </div>
       )}
 
@@ -583,21 +631,22 @@ export function TierLadderCard({
                 </span>
               </p>
               <h4 className="text-base font-bold text-slate-900">
-                {getLocalizedAuthorityLabel(tier1.authority, lang)} — {tier1.departmentName}
+                {getLocalizedAuthorityLabel(tier1.authority, lang)} — {localizedDeptName}
               </h4>
               <p className="text-xs text-slate-600 leading-relaxed">
-                {tier1.portalInstructions}
+                {localizedPortalInstructions}
               </p>
-              {tier1.jurisdictionNote && (
+              {localizedJurisdictionNote && (
                 <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 mt-1.5">
-                  {tier1.jurisdictionNote}
+                  {localizedJurisdictionNote}
                 </p>
               )}
             </div>
 
             <span className="font-mono text-xs font-semibold tabular-nums text-slate-800 bg-white border border-slate-200 rounded-lg px-2.5 py-1 whitespace-nowrap">
               {t.tierLadder.slaWindowPrefix}{' '}
-              {getLocalizedWindowLabel(tier1.slaWindowLabel, lang)}
+              {getLocalizedWindowLabel(tier1.slaWindowLabel, lang)}{' '}
+              {formatSlaWindowTagForLang(slaSchedule.tiers.tier1.windowHours, lang)}
             </span>
           </div>
 
@@ -605,7 +654,7 @@ export function TierLadderCard({
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white border border-slate-200 px-3.5 py-2.5">
             <div className="min-w-0">
               <span className="block text-[11px] font-semibold text-slate-500">
-                {t.tierLadder.portalCategoryInstruction} ({tier1.portalName})
+                {t.tierLadder.portalCategoryInstruction} ({localizedPortalName})
               </span>
               <span className="block text-xs sm:text-sm font-semibold text-slate-900">
                 {tier1.portalCategoryToSelect}
@@ -717,14 +766,14 @@ export function TierLadderCard({
                 </a>
               </div>
 
-              {tier1.whatsappReminderNote && (
+              {localizedWhatsappReminder && (
                 <p className="text-xs text-emerald-950 bg-emerald-50 border border-emerald-200 rounded-xl px-3.5 py-2.5 leading-relaxed">
                   <strong className="font-semibold">
                     {lang === 'mr'
-                      ? 'PCMC सारथी WhatsApp सूचना:'
+                      ? 'पीसीएमसी सारथी WhatsApp सूचना:'
                       : 'PCMC Sarathi WhatsApp / SMS Note:'}
                   </strong>{' '}
-                  {tier1.whatsappReminderNote}
+                  {localizedWhatsappReminder}
                 </p>
               )}
             </div>
@@ -761,7 +810,11 @@ export function TierLadderCard({
                   >
                     <PhoneCall className="w-4 h-4 shrink-0 text-blue-700" />
                     <span>
-                      {t.tierLadder.callTollFree} ({tier1.tollFreeDisplay})
+                      {t.tierLadder.callTollFree} (
+                      {lang === 'mr' && tier1.tollFreeDisplay
+                        ? toDevanagariDigits(tier1.tollFreeDisplay)
+                        : tier1.tollFreeDisplay}
+                      )
                     </span>
                   </a>
                 )}
@@ -809,21 +862,21 @@ export function TierLadderCard({
                 <span>{t.tierLadder.sendOfficialEmail}</span>
               </a>
 
-              {tier1.whatsappReminderNote && (
+              {localizedWhatsappReminder && (
                 <p className="text-xs text-emerald-950 bg-emerald-50 border border-emerald-200 rounded-xl px-3.5 py-2.5 leading-relaxed">
                   <strong className="font-semibold">
                     {lang === 'mr'
                       ? 'पुणे मनपा (PMC Care) WhatsApp सूचना:'
                       : 'PMC Care WhatsApp Attachment Note:'}
                   </strong>{' '}
-                  {tier1.whatsappReminderNote}
+                  {localizedWhatsappReminder}
                 </p>
               )}
             </div>
           ) : null}
 
           <p className="text-[11px] text-slate-500">
-            {!isMsedcl && <>WhatsApp: {tier1.whatsappLabel} · </>}
+            {!isMsedcl && <>WhatsApp: {localizedWhatsappLabel} · </>}
             {lang === 'mr' ? 'अधिकृत ईमेल:' : 'Department placeholder email:'}{' '}
             {tier1.officialEmail}
           </p>
@@ -846,20 +899,21 @@ export function TierLadderCard({
                 </span>
               </p>
               <h4 className="text-base font-bold text-slate-900">
-                {tier2.wardOfficerName}
+                {localizedOfficials.wardOfficerName}
               </h4>
               <p className="text-xs sm:text-sm text-slate-700">
-                {tier2.nagarsevakName} · {tier2.wardOfficeDetails}
+                {localizedOfficials.nagarsevakName} · {localizedOfficials.wardOfficeDetails}
               </p>
               <p className="text-xs font-mono tabular-nums text-slate-600">
-                {t.tierLadder.wardOfficeLabel}: {tier2.phoneDisplay}
+                {t.tierLadder.wardOfficeLabel}: {localizedOfficials.wardPhoneDisplay}
                 {tier2.officialEmail ? ` · ${tier2.officialEmail}` : ''}
               </p>
             </div>
 
             <span className="font-mono text-xs font-semibold tabular-nums text-amber-950 bg-white border border-amber-200 rounded-lg px-2.5 py-1 whitespace-nowrap">
               {t.tierLadder.slaWindowPrefix}{' '}
-              {getLocalizedWindowLabel(tier2.slaWindowLabel, lang)}
+              {getLocalizedWindowLabel(tier2.slaWindowLabel, lang)}{' '}
+              {formatSlaWindowTagForLang(slaSchedule.tiers.tier2.windowHours, lang)}
             </span>
           </div>
 
@@ -878,13 +932,15 @@ export function TierLadderCard({
                   {getLocalizedTierRole('Tier 3', lang)})
                 </span>
               </p>
-              <h4 className="text-base font-bold text-slate-900">{tier3.mlaName}</h4>
+              <h4 className="text-base font-bold text-slate-900">
+                {localizedOfficials.mlaName}
+              </h4>
               <p className="text-xs sm:text-sm text-slate-700">
-                {tier3.constituency} · {tier3.officeDetails}
+                {localizedOfficials.constituency} · {localizedOfficials.mlaOfficeDetails}
               </p>
               <p className="text-xs font-mono tabular-nums text-slate-600">
-                {tier3.phoneDisplay
-                  ? `${t.tierLadder.mlaOfficeLabel}: ${tier3.phoneDisplay}`
+                {localizedOfficials.mlaPhoneDisplay
+                  ? `${t.tierLadder.mlaOfficeLabel}: ${localizedOfficials.mlaPhoneDisplay}`
                   : ''}
                 {tier3.officialEmail ? ` · ${tier3.officialEmail}` : ''}
               </p>

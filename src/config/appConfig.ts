@@ -29,7 +29,10 @@ import type {
 export const GEMINI_CONFIG = {
   modelName: 'gemini-4-hydrogen',
   fallbackModelName: 'gemini-3.1-flash-lite',
+  /** Fast low-thinking preset for non-spoof tasks such as escalation notice drafting. */
   thinkingLevel: 'low' as const,
+  /** Higher reasoning budget on gemini-4-hydrogen specifically for forensic spoof-guard inspection. */
+  verificationThinkingLevel: 'high' as const,
   maxRetriesPerModel: 1,
   retryBaseDelayMs: 600,
   userAgent: 'aistudio-build',
@@ -640,8 +643,12 @@ export const VOICE_LANGUAGES: readonly VoiceLanguageOption[] = [
   },
 ] as const;
 
-/** HTML5 canvas watermarking visual and compression settings (localStorage-safe JPEG). */
+/** HTML5 canvas watermarking & sharp forensic frame settings (dual-resolution capture). */
 export const WATERMARK_CONFIG = {
+  /** Sharp un-watermarked frame sent strictly to Gemini for pixel/moiré/bezel spoof auditing. */
+  forensicMaxWidth: 1280,
+  forensicJpegQuality: 0.92,
+  /** Compressed watermarked thumbnail used for UI preview, WhatsApp download, and localStorage tickets. */
   maxCanvasWidth: 800,
   jpegQuality: 0.7,
   bannerHeightRatio: 0.19,

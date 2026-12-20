@@ -21,6 +21,7 @@ import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
+  Eye,
   RefreshCw,
   RotateCcw,
   Save,
@@ -29,7 +30,7 @@ import {
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext.tsx';
 import {
-  getLocalizedAuthenticityVerdict,
+  formatSlaWindowTagForLang,
   getLocalizedAuthorityLabel,
   getLocalizedCategoryLabel,
   getLocalizedEffortGroup,
@@ -94,52 +95,84 @@ export function RoutingResultCard({
 }: RoutingResultCardProps) {
   const { lang, t } = useLanguage();
 
-  // 1. AI AUTHENTICITY & SPOOF GUARD REJECTION (No Ticket Created)
+  // 1. STRICT AI AUTHENTICITY & SPOOF GUARD BLOCKED SUBMISSION CARD (No Ticket Created)
   if (authenticityRejection) {
+    const headline =
+      authenticityRejection.rejectionHeadline?.trim() || t.reportView.spoofRejectedTitle;
+    const reasonBody =
+      authenticityRejection.rejectionReason?.trim() || authenticityRejection.reason;
+    const inspectionNote = authenticityRejection.visualInspectionNote?.trim();
+
     return (
       <section
         role="alert"
         aria-labelledby="spoof-rejection-heading"
-        className="bg-white border border-red-300 rounded-2xl p-5 sm:p-6 space-y-4"
+        className="bg-white border-2 border-red-300 rounded-2xl overflow-hidden shadow-sm"
       >
-        <div className="flex items-start gap-3.5">
-          <div className="w-11 h-11 rounded-2xl bg-red-50 border border-red-200 flex items-center justify-center shrink-0">
-            <ShieldAlert className="w-6 h-6 text-red-700" />
-          </div>
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center rounded-lg border border-red-200 bg-red-50 px-2.5 py-0.5 text-xs font-bold text-red-800">
-                {getLocalizedAuthenticityVerdict(authenticityRejection.verdict, lang)}
-              </span>
-            </div>
+        {/* Red Header Band */}
+        <div className="bg-red-50 border-b border-red-200 px-5 py-3.5 flex flex-wrap items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-2 rounded-lg bg-red-700 px-3 py-1 text-xs font-bold text-white shadow-sm">
+            <ShieldAlert className="w-4 h-4 shrink-0" />
+            <span>{t.reportView.spoofBlockedBadge}</span>
+          </span>
 
-            <h3
-              id="spoof-rejection-heading"
-              className="text-base sm:text-lg font-bold text-slate-900"
-            >
-              {t.reportView.spoofRejectedTitle}
-            </h3>
-            <p className="text-sm text-slate-700 leading-relaxed">
-              {authenticityRejection.reason}
-            </p>
-            <p className="text-xs text-slate-500">
-              {t.reportView.spoofRejectedSubtitle}
-            </p>
-          </div>
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-mono text-red-900/80 bg-white/80 border border-red-200 rounded-lg px-2.5 py-0.5">
+            <span>{t.reportView.auditedByModelPrefix}</span>
+            <strong className="font-semibold text-red-950">
+              {authenticityRejection.modelUsed}
+            </strong>
+            {authenticityRejection.usedFallbackModel && (
+              <span className="text-amber-800 font-semibold">
+                {t.reportView.fallbackBadgeSuffix}
+              </span>
+            )}
+          </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 pt-1">
-          <button
-            type="button"
-            onClick={() => {
-              logFunctionCall('RoutingResultCard', 'onRetakeAfterRejection');
-              onRetakeAfterRejection();
-            }}
-            className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-xl transition-colors whitespace-nowrap"
-          >
-            <RotateCcw className="w-4 h-4" />
-            <span>{t.reportView.retakeClearPhoto}</span>
-          </button>
+        {/* Main Blocked Details */}
+        <div className="p-5 sm:p-6 space-y-4">
+          <div className="space-y-2">
+            <h3
+              id="spoof-rejection-heading"
+              className="text-lg sm:text-xl font-bold text-red-950 leading-snug"
+            >
+              {headline}
+            </h3>
+            <p className="text-sm text-slate-800 leading-relaxed">{reasonBody}</p>
+          </div>
+
+          {/* Visual Inspection Note Callout */}
+          {inspectionNote && (
+            <div className="rounded-xl border border-red-200 bg-red-50/50 px-4 py-3 space-y-1">
+              <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-red-900">
+                <Eye className="w-3.5 h-3.5 shrink-0" />
+                <span>{t.reportView.visualInspectionNoteLabel}</span>
+              </div>
+              <p className="text-xs sm:text-sm text-slate-800 leading-relaxed">
+                {inspectionNote}
+              </p>
+            </div>
+          )}
+
+          {/* Civic Queue Protection Reminder */}
+          <p className="text-xs text-slate-600 leading-relaxed border-t border-slate-100 pt-3">
+            {t.reportView.spoofQueueReminder}
+          </p>
+
+          {/* Retake Action Button */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <button
+              type="button"
+              onClick={() => {
+                logFunctionCall('RoutingResultCard', 'onRetakeAfterRejection');
+                onRetakeAfterRejection();
+              }}
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 text-sm font-semibold text-white bg-red-700 hover:bg-red-800 rounded-xl transition-colors whitespace-nowrap"
+            >
+              <RotateCcw className="w-4 h-4" />
+              <span>{t.reportView.retakeLiveCivicPhoto}</span>
+            </button>
+          </div>
         </div>
       </section>
     );
@@ -258,17 +291,21 @@ export function RoutingResultCard({
     );
   }
 
-  // Prefer dynamic Gemini localized labels when generated in the active language, otherwise dictionary lookup
+  // Prefer ticket-level Marathi title/summary or dynamic Gemini localized labels when generated in active language
   const displayCategory =
-    routing.responseLang === lang && routing.localizedCategoryLabel
-      ? routing.localizedCategoryLabel
-      : getLocalizedCategoryLabel(routing.issueCategory, lang);
+    lang === 'mr' && submittedRecord.titleMr
+      ? submittedRecord.titleMr
+      : routing.responseLang === lang && routing.localizedCategoryLabel
+        ? routing.localizedCategoryLabel
+        : getLocalizedCategoryLabel(routing.issueCategory, lang);
   const displayUrgency =
     routing.responseLang === lang && routing.localizedUrgencyLabel
       ? routing.localizedUrgencyLabel
       : getLocalizedSeverityLabel(routing.severity, lang);
   const displaySummary =
-    lang === 'mr' ? routing.summaryMarathi || routing.summaryEnglish : routing.summaryEnglish;
+    lang === 'mr'
+      ? submittedRecord.summaryMr || routing.summaryMarathi || routing.summaryEnglish
+      : routing.summaryEnglish;
 
   // 4. VERIFIED & ROUTED — FULL 4-TIER LADDER + BILINGUAL FORMAL DRAFTS + AUTO-SAVE BANNER
   return (
@@ -287,7 +324,10 @@ export function RoutingResultCard({
             <span aria-hidden="true" className="mx-1.5">·</span>
             <span>
               {t.routingResult.currentActiveTierLabel}:{' '}
-              <strong>{getLocalizedTierCode(submittedRecord.currentTier, lang)}</strong>
+              <strong>{getLocalizedTierCode(submittedRecord.currentTier, lang)}</strong>{' '}
+              <span className="font-mono text-xs tabular-nums text-emerald-800">
+                {formatSlaWindowTagForLang(routing.slaWindowHours, lang)}
+              </span>
             </span>
           </div>
         </div>
@@ -307,14 +347,21 @@ export function RoutingResultCard({
         </button>
       </div>
 
-      {/* Prominent Green 'Gemini Authenticity Verified' Badge + Classification Header */}
+      {/* Prominent Green 'Gemini Authenticity Verified' (or Amber 'Needs Review') Badge + Classification Header */}
       <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-slate-100">
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1 text-xs font-bold text-white shadow-sm whitespace-nowrap">
-              <ShieldCheck className="w-4 h-4" />
-              <span>{t.routingResult.authenticityVerifiedBadge}</span>
-            </span>
+            {routing.authenticityVerdict === 'NEEDS_REVIEW' ? (
+              <span className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1 text-xs font-bold text-white shadow-sm whitespace-nowrap">
+                <AlertTriangle className="w-4 h-4" />
+                <span>{t.reportView.needsReviewBadge}</span>
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1 text-xs font-bold text-white shadow-sm whitespace-nowrap">
+                <ShieldCheck className="w-4 h-4" />
+                <span>{t.routingResult.authenticityVerifiedBadge}</span>
+              </span>
+            )}
 
             <span className="text-xs font-medium text-slate-600">
               {getLocalizedEffortGroup(routing.slaSchedule.effortGroup, lang)}
@@ -341,7 +388,9 @@ export function RoutingResultCard({
           </p>
 
           <p className="text-xs sm:text-sm text-slate-600 leading-relaxed max-w-3xl">
-            {routing.responseLang === lang ? routing.authenticityReason : displaySummary}
+            {routing.responseLang === lang
+              ? routing.visualInspectionNote || routing.authenticityReason
+              : displaySummary}
           </p>
         </div>
 
@@ -406,11 +455,15 @@ export function RoutingResultCard({
           </button>
         </div>
 
-        {routing.usedFallbackModel && (
-          <span className="text-xs text-slate-500">
-            {t.routingResult.fallbackModelUsed}
-          </span>
-        )}
+        <span className="inline-flex items-center gap-1.5 text-[11px] font-mono text-slate-500 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1">
+          <span>{t.reportView.auditedByModelPrefix}</span>
+          <strong className="font-semibold text-slate-700">{routing.modelUsed}</strong>
+          {routing.usedFallbackModel && (
+            <span className="text-amber-700 font-semibold">
+              {t.reportView.fallbackBadgeSuffix}
+            </span>
+          )}
+        </span>
       </div>
     </section>
   );

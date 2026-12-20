@@ -97,6 +97,9 @@ export function ReportIssueView({
   const [isRestampingPhoto, setIsRestampingPhoto] = useState<boolean>(false);
 
   const [capturedEvidence, setCapturedEvidence] = useState<CapturedEvidence | null>(null);
+  // Dual-frame React state: sharp un-watermarked frame for Gemini spoof audit vs. compressed watermarked thumbnail for UI/storage
+  const [forensicImage, setForensicImage] = useState<string | null>(null);
+  const [watermarkedThumbnail, setWatermarkedThumbnail] = useState<string | null>(null);
   // Default voice language follows active UI language ('mr' -> 'mr-IN', 'en' -> 'en-IN'), with manual override allowed
   const [languageCode, setLanguageCode] = useState<VoiceLanguageCode>(() =>
     lang === 'mr' ? 'mr-IN' : 'en-IN'
@@ -145,6 +148,8 @@ export function ReportIssueView({
         reason: 'Judge Demo Mode toggled OFF',
       });
       setCapturedEvidence(null);
+      setForensicImage(null);
+      setWatermarkedThumbnail(null);
       setPhotoValidationError(null);
       setAuthenticityRejection(null);
     }
@@ -242,6 +247,8 @@ export function ReportIssueView({
         activeLocationSource
       );
       setCapturedEvidence(restamped);
+      setForensicImage(restamped.forensicImage);
+      setWatermarkedThumbnail(restamped.watermarkedThumbnail);
     } catch (err) {
       logFunctionCall('ReportIssueView', 'handleRestampWatermarkError', {
         message: err instanceof Error ? err.message : 'unknown',
@@ -301,8 +308,14 @@ export function ReportIssueView({
     setIsSubmitting(true);
 
     try {
+      // Strictly send the sharp, un-watermarked forensicImage (max 1280px, JPEG 0.92) to Gemini for spoof inspection
+      const sharpFrameForAudit =
+        forensicImage || capturedEvidence.forensicImage || capturedEvidence.dataUrl;
+      const thumbnailForStorage =
+        watermarkedThumbnail || capturedEvidence.watermarkedThumbnail || capturedEvidence.dataUrl;
+
       const outcome = await submitComplaintForVerification({
-        imageDataUrl: capturedEvidence.dataUrl,
+        imageDataUrl: sharpFrameForAudit,
         complaintText: complaintText.trim(),
         localityName: activeLocalityName,
         locationSource: activeLocationSource,
@@ -322,8 +335,11 @@ export function ReportIssueView({
 
       if (!outcome.authentic) {
         logFunctionCall('ReportIssueView', 'onAuthenticityRejected', {
-          verdict: outcome.rejection.verdict,
+          authenticityVerdict: outcome.rejection.authenticityVerdict,
+          rejectionHeadline: outcome.rejection.rejectionHeadline,
+          forensicFlags: outcome.rejection.forensicFlags,
           modelUsed: outcome.rejection.modelUsed,
+          usedFallbackModel: outcome.rejection.usedFallbackModel,
         });
         setAuthenticityRejection(outcome.rejection);
         scrollToResult();
@@ -348,7 +364,7 @@ export function ReportIssueView({
         verificationMode: capturedEvidence.metadata.verificationMode,
         languageCode,
         complaintText: complaintText.trim(),
-        watermarkedImageUrl: capturedEvidence.dataUrl,
+        watermarkedImageUrl: thumbnailForStorage,
         status: 'Verified & Routed',
         lifecycleStatus: 'active',
         currentTier: startingTier,
@@ -406,7 +422,8 @@ export function ReportIssueView({
       verificationMode: capturedEvidence.metadata.verificationMode,
       languageCode,
       complaintText: complaintText.trim(),
-      watermarkedImageUrl: capturedEvidence.dataUrl,
+      watermarkedImageUrl:
+        watermarkedThumbnail || capturedEvidence.watermarkedThumbnail || capturedEvidence.dataUrl,
       status: 'Pending Verification',
       lifecycleStatus: 'active',
       currentTier: 'Tier 1',
@@ -427,12 +444,14 @@ export function ReportIssueView({
   }
 
   /**
-   * Clears a rejected photo while keeping the user's description so they can quickly retake
-   * a genuine on-site photo.
+   * Clears a rejected photo while keeping the user's description so they return cleanly
+   * to the off-by-default 'Open Live Camera' card without auto-starting the camera.
    */
   function handleRetakeAfterRejection(): void {
     logFunctionCall('ReportIssueView', 'handleRetakeAfterRejection');
     setCapturedEvidence(null);
+    setForensicImage(null);
+    setWatermarkedThumbnail(null);
     setAuthenticityRejection(null);
     setPhotoValidationError(null);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -444,6 +463,8 @@ export function ReportIssueView({
   function handleResetForNewComplaint(): void {
     logFunctionCall('ReportIssueView', 'handleResetForNewComplaint');
     setCapturedEvidence(null);
+    setForensicImage(null);
+    setWatermarkedThumbnail(null);
     setComplaintText('');
     setHasConfirmedWait24h(false);
     setPhotoValidationError(null);
@@ -485,6 +506,8 @@ export function ReportIssueView({
             photoValidationError={photoValidationError}
             onEvidenceCaptured={(nextEvidence) => {
               setCapturedEvidence(nextEvidence);
+              setForensicImage(nextEvidence?.forensicImage ?? null);
+              setWatermarkedThumbnail(nextEvidence?.watermarkedThumbnail ?? null);
               if (nextEvidence) {
                 setPhotoValidationError(null);
                 setAuthenticityRejection(null);
@@ -509,7 +532,7 @@ export function ReportIssueView({
             gpsError={gpsError}
             isPhotoLocationMismatch={isPhotoLocationMismatch}
             stampedLocationSummary={stampedLocationSummary}
-            canInstantRestamp={Boolean(capturedEvidence?.rawSourceDataUrl)}
+            canInstantRestamp={Boolean(forensicImage || capturedEvidence?.rawSourceDataUrl)}
             isRestampingPhoto={isRestampingPhoto}
             onManualLocalityChange={(nextLocality) => {
               setManualLocalityName(nextLocality);
@@ -520,6 +543,8 @@ export function ReportIssueView({
             onRestampWatermark={() => void handleRestampWatermark()}
             onRetakePhoto={() => {
               setCapturedEvidence(null);
+              setForensicImage(null);
+              setWatermarkedThumbnail(null);
               setPhotoValidationError(null);
             }}
           />

@@ -125,17 +125,19 @@ export function createDighiSampleSeedTicket(): CivicComplaintRecord {
   ].join('\n');
 
   const formalDraftMarathi = [
-    'विषय: तातडीची नागरी तक्रार — दिघी प्रभागात साचलेला कचरा (PCMC)',
+    'विषय: तातडीची नागरी तक्रार — दिघी प्रभागात साचलेला कचरा (पीसीएमसी)',
     '',
-    `प्रति, ${authorityMap.tier1.departmentName} (${responsibleAuthority})`,
-    `दिघी प्रभागातील मॅगझीन चौक परिसरात (GPS 18.61860° N, 73.87320° E) दिनांक ${displayDate}, ${displayTime} रोजी नोंदवल्याप्रमाणे मोठ्या प्रमाणात कचरा साचला आहे.`,
-    'कृपया ३ दिवसांच्या टियर १ मर्यादेत पिंपरी-चिंचवड महानगरपालिका घनकचरा विभागामार्फत कचरा संकलन गाडी पाठवून तात्काळ परिसर स्वच्छ करावा ही नम्र विनंती.',
+    'प्रति, पीसीएमसी आरोग्य व घनकचरा व्यवस्थापन विभाग (पिंपरी-चिंचवड मनपा)',
+    `दिघी प्रभागातील मॅगझीन चौक (आळंदी रोड) परिसरात (GPS 18.61860° N, 73.87320° E) दिनांक ${displayDate}, ${displayTime} रोजी नोंदवल्याप्रमाणे मोठ्या प्रमाणात कचरा साचला आहे.`,
+    'कृपया ३ दिवसांच्या (७२ तास) टप्पा १ मुदतीत पिंपरी-चिंचवड महानगरपालिका घनकचरा विभागामार्फत कचरा संकलन गाडी पाठवून तात्काळ परिसर स्वच्छ करावा ही नम्र विनंती.',
   ].join('\n');
 
   return {
     id: 'NS-2026-1042',
     createdAtIso,
     localityName: 'Dighi',
+    wardLabel: 'PCMC Dighi Ward (E-Zone)',
+    streetLabel: 'Magazine Chowk, Alandi Road, Dighi Ward',
     coordinates: {
       latitude: 18.6186,
       longitude: 73.8732,
@@ -157,6 +159,14 @@ export function createDighiSampleSeedTicket(): CivicComplaintRecord {
     simulatedElapsedHours: 6,
     escalationLetters: [],
     isSeedSample: true,
+    titleMr: 'कचरा / घनकचरा समस्या — दिघी प्रभाग',
+    summaryMr: summaryMarathi,
+    addressMr: 'मॅगझीन चौक, आळंदी रोड परिसर, दिघी प्रभाग (ई-झोन), पिंपरी-चिंचवड',
+    escalationNoteMr:
+      'पीसीएमसी स्मार्ट सारथी पोर्टल किंवा अधिकृत WhatsApp द्वारे ७२ तासांच्या टप्पा १ मुदतीत कचरा संकलन कार्यवाही अपेक्षित आहे; मुदतीत निवारण न झाल्यास टप्पा २ (प्रभाग अधिकारी व नगरसेवक) खुला होईल.',
+    wardLabelMr: 'पीसीएमसी दिघी प्रभाग (ई-झोन)',
+    authorityLabelMr: 'पिंपरी-चिंचवड मनपा (PCMC)',
+    departmentNameMr: 'पीसीएमसी आरोग्य व घनकचरा व्यवस्थापन विभाग',
     routing: {
       isAuthenticCivicIssue: true,
       authenticityVerdict: 'Verified Real-World Civic Issue',
@@ -185,4 +195,15 @@ export function createDighiSampleSeedTicket(): CivicComplaintRecord {
       usedFallbackModel: false,
     },
   };
+}
+
+/**
+ * Returns the complete array of pre-seeded initial demo tickets (every object includes
+ * full Pune/PCMC Marathi translation fields for instant switching and localStorage backfill).
+ *
+ * @returns Array of pre-seeded CivicComplaintRecord objects.
+ */
+export function createInitialSeedTickets(): CivicComplaintRecord[] {
+  logFunctionCall('sampleSeedTicket', 'createInitialSeedTickets');
+  return [createDighiSampleSeedTicket()];
 }

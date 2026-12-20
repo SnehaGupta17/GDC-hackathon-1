@@ -1,74 +1,112 @@
 /**
- * @fileoverview Server-Side Gemini Multimodal Authenticity Guard & 4-Tier Civic Router
+ * @fileoverview Server-Side Gemini Multimodal Forensic Spoof Guard & 4-Tier Civic Router
  *
  * Feature Description:
  * Invokes the server-side @google/genai Interactions API (ai.interactions.create) using
- * primary model 'gemini-4-hydrogen' (thinking_level: 'low') with automatic retry and
- * seamless fallback to 'gemini-3.1-flash-lite' on 503 high-demand errors. Analyzes all
- * three citizen inputs together—captured/uploaded photo, selected Pune/PCMC locality,
- * and Marathi/Hindi/English complaint description—to perform:
- * 1. AI Authenticity & Spoof Guard (rejects AI-generated art, photos of digital screens/
- *    monitors, selfies, or unrelated images with a clear explanation).
+ * primary model 'gemini-4-hydrogen' with high thinking budget (verificationThinkingLevel:
+ * 'high') for strict pixel-level spoof auditing, with automatic retry and seamless fallback
+ * to 'gemini-3.1-flash-lite' on HTTP 503 high-demand errors. Receives the sharp, un-watermarked
+ * forensic image (max 1280px, JPEG 0.92) alongside the Pune/PCMC locality and Marathi/Hindi/
+ * English complaint description to perform:
+ * 1. Strict Forensic Spoof Guard: Inspects moire/pixel grids, digital screen glare/backlight,
+ *    visible phone/monitor bezels or UI overlays, and AI-generated/unrelated scenes BEFORE
+ *    emitting authenticityVerdict ('REJECTED' | 'NEEDS_REVIEW' | 'VERIFIED'). Enforces a
+ *    deterministic server-side rule blocking submission if ANY spoof flag is true.
  * 2. Smart Classification into 6 canonical civic categories mapped to 3 problem-adaptive
  *    4-tier SLA schedules (Fast-Fix Daily, Medium-Repair, Heavy Civil Work).
  * 3. Formal Bilingual Complaint Drafting in both English and Devanagari Marathi.
  * 4. Deterministic 4-Tier Authority & Portal Mapping (PMC, PCMC, MSEDCL).
  *
  * Use Cases:
- * 1. Blocking fake/spoofed photos before any citizen ticket is stored.
- * 2. Routing authentic Pune/PCMC grievances directly to Tier 0 ground technicians and
- *    Tier 1 portals (PCMC Smart Sarathi, PMC Care PGRS, MSEDCL ICRS).
- * 3. Recovering automatically from transient 503 high-demand spikes via 'gemini-3.1-flash-lite'.
+ * 1. Reliably catching photos taken of phone/laptop/monitor screens, AI renders, and selfies.
+ * 2. Routing authentic Pune/PCMC grievances directly to Tier 0 ground technicians (MSEDCL) or
+ *    Tier 1 official portals (PCMC Smart Sarathi, PMC Care, Mahavitaran WSS).
+ * 3. Surfacing exact modelUsed and usedFallbackModel transparency in API responses and UI.
  */
 
-import { findLocalityByName } from '../config/appConfig.ts';
+import { GEMINI_CONFIG, findLocalityByName } from '../config/appConfig.ts';
 import {
   CIVIC_ISSUE_CATEGORIES,
   buildEscalationDirectoryForComplaint,
 } from '../config/civicDirectory.ts';
 import type {
   AuthenticityRejectionResult,
-  AuthenticityVerdict,
   CivicIssueCategory,
   ComplaintRoutingResult,
   ComplaintSeverity,
+  ForensicAuthenticityVerdict,
+  ForensicSpoofFlags,
   UiLanguage,
   VerifyComplaintRequest,
 } from '../types/complaint.ts';
 import { logFunctionCall } from '../utils/logger.ts';
 import { invokeResilientGeminiJson } from './geminiInvoker.ts';
 
-/** Supported raster image MIME types accepted from the canvas watermark pipeline. */
+/** Supported raster image MIME types accepted from the forensic canvas pipeline. */
 const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
 /** Discriminated result returned by verifyAndRouteComplaint. */
 export type ComplaintVerificationOutcome =
-  | { authentic: true; routing: ComplaintRoutingResult }
-  | { authentic: false; rejection: AuthenticityRejectionResult };
+  | {
+      authentic: true;
+      modelUsed: string;
+      usedFallbackModel: boolean;
+      routing: ComplaintRoutingResult;
+    }
+  | {
+      authentic: false;
+      modelUsed: string;
+      usedFallbackModel: boolean;
+      rejection: AuthenticityRejectionResult;
+    };
 
-/** Strict JSON Schema enforcing Spoof Guard, 6-category classification, and bilingual formal drafts. */
+/**
+ * Strict JSON Schema ordered so the model evaluates all 4 pixel-level spoof indicators and
+ * writes a concrete visualInspectionNote BEFORE committing to authenticityVerdict.
+ */
 const ROUTING_RESPONSE_SCHEMA = {
   type: 'object',
   properties: {
-    isAuthenticCivicIssue: {
+    moireOrPixelGrid: {
       type: 'boolean',
       description:
-        'True ONLY if the photo shows a genuine real-world civic infrastructure, utility, sanitation, road, streetlight, drainage, water, or electricity issue. False if AI-generated, a photo of a digital screen/monitor/phone, a selfie/portrait, meme, blank room, or unrelated object.',
+        'True if ANY moire interference patterns, curved rainbow bands, diagonal scanlines, or visible LCD/OLED pixel grid or subpixel texture appear anywhere in the photograph.',
+    },
+    screenGlareOrBacklight: {
+      type: 'boolean',
+      description:
+        'True if the image exhibits flat digital screen backlight emission, unnatural bluish/cyan white balance typical of an illuminated display, screen glare, or uniform glass display reflection.',
+    },
+    visibleDeviceEdgeOrUI: {
+      type: 'boolean',
+      description:
+        'True if ANY phone, tablet, laptop, TV, or monitor bezel, black screen border, rounded display corner, status bar, clock/battery icon, browser bar, scroll bar, cursor, or on-screen app UI is visible.',
+    },
+    aiGeneratedOrUnrelated: {
+      type: 'boolean',
+      description:
+        'True if the photo is AI-generated/CGI (warped signs/text, hyper-smooth synthetic textures, impossible geometry), a stock/screenshot graphic, a selfie/portrait, an indoor desk/room, or unrelated to any real-world civic/utility grievance.',
+    },
+    visualInspectionNote: {
+      type: 'string',
+      description:
+        'Required 1-2 sentence concrete forensic observation describing exactly what the image pixels show (lighting, surface texture, real-world depth vs. screen artifacts/bezels/moire/AI clues), written in the active UI language.',
+    },
+    rejectionHeadline: {
+      type: 'string',
+      description:
+        'Short bold rejection title when authenticityVerdict is REJECTED (e.g., "Rejected: Photo of a Digital Screen or Monitor Detected", "Rejected: AI-Generated or Synthetic Image Detected", or "Rejected: Unrelated or Non-Civic Photo"), written in the active UI language. Empty string when VERIFIED or NEEDS_REVIEW.',
     },
     authenticityVerdict: {
       type: 'string',
-      enum: [
-        'Verified Real-World Civic Issue',
-        'Rejected: AI-Generated Image',
-        'Rejected: Digital Screen / Monitor Photo',
-        'Rejected: Unrelated / Selfie / Non-Civic',
-      ],
-      description: 'Authenticity verification verdict from visual inspection.',
+      enum: ['REJECTED', 'NEEDS_REVIEW', 'VERIFIED'],
+      description:
+        'STRICT RULE: MUST be "REJECTED" if ANY of moireOrPixelGrid, screenGlareOrBacklight, visibleDeviceEdgeOrUI, or aiGeneratedOrUnrelated is true. Reserve "NEEDS_REVIEW" strictly for genuinely blurry or very dark real-world outdoor/utility photos with ZERO screen artifacts. Use "VERIFIED" only for genuine real-world civic/utility photos.',
     },
-    authenticityReason: {
+    rejectionReason: {
       type: 'string',
       description:
-        'Clear 1-2 sentence explanation of what is visually seen in the photo and why it was verified as genuine OR rejected as spoofed/unrelated.',
+        'Clear, polite 1-2 sentence explanation of exactly why the submission was blocked when authenticityVerdict is REJECTED, written in the active UI language. Empty string when VERIFIED or NEEDS_REVIEW.',
     },
     issueCategory: {
       type: 'string',
@@ -123,9 +161,14 @@ const ROUTING_RESPONSE_SCHEMA = {
     },
   },
   required: [
-    'isAuthenticCivicIssue',
+    'moireOrPixelGrid',
+    'screenGlareOrBacklight',
+    'visibleDeviceEdgeOrUI',
+    'aiGeneratedOrUnrelated',
+    'visualInspectionNote',
+    'rejectionHeadline',
     'authenticityVerdict',
-    'authenticityReason',
+    'rejectionReason',
     'issueCategory',
     'severity',
     'summaryEnglish',
@@ -138,19 +181,27 @@ const ROUTING_RESPONSE_SCHEMA = {
   ],
 };
 
-/** System instruction combining Spoof Guard rules, 6-category taxonomy, and formal bilingual drafting. */
+/**
+ * Strict forensic spoof-auditor system instruction.
+ * Analyzes the sharp, un-watermarked frame without any lenient bypass wording.
+ */
 const SYSTEM_INSTRUCTION = [
-  'You are NagarSetu (नगरसेतू), an official civic grievance verification, spoof-guard, and routing AI for Pune and Pimpri-Chinchwad (PCMC), Maharashtra, India.',
-  'You analyze THREE inputs together: (1) the submitted photograph, (2) the selected Pune/PCMC locality & GPS/timestamp, and (3) the citizen complaint description in Marathi, Hindi, or English.',
+  'You are NagarSetu (नगरसेतू), a strict forensic civic-photo spoof auditor and official grievance routing AI for Pune and Pimpri-Chinchwad (PCMC), Maharashtra, India.',
+  'You receive a clean, un-watermarked photograph captured directly from the citizen camera or test upload, along with the Pune/PCMC locality, GPS/timestamp context, and the Marathi/Hindi/English complaint description.',
   '',
-  'STEP 1 — AI AUTHENTICITY & SPOOF GUARD (CRITICAL):',
-  '- Note that the semi-transparent dark verification footer strip at the very bottom reading "NagarSetu · <Area>" with "LIVE VERIFIED" or "DEMO SAMPLE" is added automatically by our own app canvas. NEVER reject an image because of this NagarSetu watermark strip.',
-  '- Inspect the MAIN PHOTOGRAPH itself:',
-  '  * Reject as "Rejected: AI-Generated Image" if it shows obvious AI synthesis, glossy/impossible textures, warped text/signs, or CGI rendering.',
-  '  * Reject as "Rejected: Digital Screen / Monitor Photo" if it is a photo taken of another laptop/phone/TV screen (visible bezels, moire pixel grids, browser UI, cursor).',
-  '  * Reject as "Rejected: Unrelated / Selfie / Non-Civic" if it is a selfie, human portrait, indoor desk/bedroom, food, pet, blank wall, meme, or anything not showing a real-world civic/utility issue.',
-  '  * Note: For legitimate power-outage reports, a real dark street/dark room/switched-off meter box/sparking pole/blackout scene matching a power cut complaint IS a valid real-world civic issue.',
-  '- If rejected, set isAuthenticCivicIssue = false and give a clear, polite, specific authenticityReason explaining exactly what was detected.',
+  'STEP 1 — STRICT FORENSIC SPOOF AUDIT (PERFORM FIRST, BEFORE DECIDING VERDICT):',
+  'Examine the photograph closely at pixel level for ANY sign of replay spoofing, screen recapture, synthetic generation, or non-civic content:',
+  '1. moireOrPixelGrid: Look carefully for moire interference ripples, wavy/curved rainbow color banding, faint diagonal/vertical pixel scanlines, or visible LCD/OLED subpixel dot matrices caused by photographing another display.',
+  '2. screenGlareOrBacklight: Look for flat self-luminous display backlighting, unnaturally uniform rectangular glow, cool/bluish display color cast across the entire frame, or specular glass/anti-glare reflections of a room/camera on a flat monitor or phone screen.',
+  '3. visibleDeviceEdgeOrUI: Look along all four edges and corners for phone, laptop, tablet, or monitor bezels, dark plastic/metal frames, rounded screen corners, keyboard/desk edges beneath a screen, notification/status bars, timestamps, browser chrome, photo-gallery overlays, or cursors.',
+  '4. aiGeneratedOrUnrelated: Check for AI-generated artifacts (hyper-smooth stock/plastic textures, garbled Devanagari/English signage, distorted vehicles/hands/wires, surreal lighting), clean graphic memes/screenshots, selfies, human portraits, indoor bedroom/office shots, pets, food, or scenes unrelated to civic/utility infrastructure.',
+  '',
+  'MANDATORY DECISION RULES:',
+  '- First populate ALL FOUR boolean flags honestly and write a concrete 1-2 sentence visualInspectionNote citing exact visual cues visible in the pixels.',
+  '- HARD RULE: If ANY of the four booleans (moireOrPixelGrid, screenGlareOrBacklight, visibleDeviceEdgeOrUI, aiGeneratedOrUnrelated) is true, you MUST set authenticityVerdict = "REJECTED", provide a crisp rejectionHeadline (e.g., "Rejected: Photo of a Digital Screen or Monitor Detected"), and explain clearly in rejectionReason what was caught.',
+  '- Do NOT give the benefit of the doubt to photos taken of another phone, laptop, tablet, or monitor screen even if the picture displayed on that screen shows potholes, garbage, or broken wires. Screen-of-a-screen replay photos MUST be REJECTED.',
+  '- Reserve authenticityVerdict = "NEEDS_REVIEW" strictly for genuinely blurry, motion-shaken, or very dark real-world photos (such as a dark night blackout or dim electrical meter box matching a power outage report) that have ZERO screen artifacts (all four booleans false).',
+  '- Set authenticityVerdict = "VERIFIED" only when all four booleans are false and the photo genuinely depicts a real-world outdoor civic or utility issue.',
   '',
   'STEP 2 — SMART CLASSIFICATION INTO EXACTLY ONE OF 6 CATEGORIES (STRICTLY SEPARATE POWER OUTAGE FROM STREETLIGHTS):',
   '1. "Apartment / Home Power Outage" — residential/apartment/home/society power cut, feeder outage, fuse off, meter-room outage, transformer spark, snapped supply wire (handled by MSEDCL / Mahavitaran). NEVER use this for road streetlights.',
@@ -240,30 +291,31 @@ function buildComplaintPrompt(request: VerifyComplaintRequest): string {
     : request.localityName;
 
   const isManual = request.locationSource === 'MANUAL LOCALITY' || !request.coordinates;
-  const gpsLine = !isManual && request.coordinates
-    ? `GPS LOCKED · ${request.coordinates.latitude.toFixed(5)}° N, ${request.coordinates.longitude.toFixed(5)}° E`
-    : 'Manual Locality';
+  const gpsLine =
+    !isManual && request.coordinates
+      ? `GPS LOCKED · ${request.coordinates.latitude.toFixed(5)}° N, ${request.coordinates.longitude.toFixed(5)}° E`
+      : 'Manual Locality';
 
   const formattedTime = formatTimestampForPrompt(request.capturedAtIso);
   const uiLang: UiLanguage = request.lang === 'mr' ? 'mr' : 'en';
   const uiLanguageInstruction =
     uiLang === 'mr'
-      ? 'ACTIVE UI LANGUAGE IS MARATHI (mr): Write authenticityReason, photoVerificationNote, localizedCategoryLabel, and localizedUrgencyLabel in natural, everyday Pune/PCMC civic Marathi (Devanagari script). Still keep canonical English enum values for issueCategory, authenticityVerdict, and severity, AND ALWAYS provide BOTH formalDraftEnglish and formalDraftMarathi.'
-      : 'ACTIVE UI LANGUAGE IS ENGLISH (en): Write authenticityReason, photoVerificationNote, localizedCategoryLabel, and localizedUrgencyLabel in clear English, AND ALWAYS provide BOTH formalDraftEnglish and formalDraftMarathi.';
+      ? 'ACTIVE UI LANGUAGE IS MARATHI (mr): Write visualInspectionNote, rejectionHeadline, rejectionReason, photoVerificationNote, localizedCategoryLabel, and localizedUrgencyLabel in natural, everyday Pune/PCMC civic Marathi (Devanagari script). Keep canonical English enum values for authenticityVerdict (REJECTED | NEEDS_REVIEW | VERIFIED), issueCategory, and severity, AND ALWAYS provide BOTH formalDraftEnglish and formalDraftMarathi.'
+      : 'ACTIVE UI LANGUAGE IS ENGLISH (en): Write visualInspectionNote, rejectionHeadline, rejectionReason, photoVerificationNote, localizedCategoryLabel, and localizedUrgencyLabel in clear English. Keep canonical English enum values for authenticityVerdict (REJECTED | NEEDS_REVIEW | VERIFIED), issueCategory, and severity, AND ALWAYS provide BOTH formalDraftEnglish and formalDraftMarathi.';
 
   return [
-    'Citizen Civic Grievance Submission (Analyze Photo + Locality + Description Together):',
+    'Citizen Civic Grievance Submission (Strict Forensic Spoof Audit + Routing):',
     `- Locality / Ward: ${jurisdictionHint}`,
     ...(request.streetLabel ? [`- Detected Street / Sub-Area: ${request.streetLabel}`] : []),
     `- Location Tag & Coordinates: ${gpsLine}`,
     `- Capture Timestamp (IST): ${formattedTime}`,
-    `- Capture Mode Badge: ${request.verificationMode}`,
+    `- Capture Mode: ${request.verificationMode}`,
     `- Active UI Display Language: ${uiLang}`,
     `- Citizen Input Language: ${request.languageCode}`,
     `- Citizen Complaint Description: ${request.complaintText.trim()}`,
     '',
     uiLanguageInstruction,
-    'First perform the AI Authenticity & Spoof Guard check on the photo. If genuine, classify into one of the 6 categories and draft formal English and Marathi grievance letters containing the category, locality/ward/GPS (or Manual Locality), timestamp, and urgency.',
+    'Inspect the sharp un-watermarked image carefully for any digital screen replay artifacts (moire, pixel grids, backlight glare, bezels/UI) or AI/non-civic content first, fill all 4 boolean flags and visualInspectionNote before choosing authenticityVerdict, and if genuine classify and draft formal English & Marathi grievance letters.',
   ].join('\n');
 }
 
@@ -298,8 +350,57 @@ function normalizeIssueCategory(rawCategory: unknown): CivicIssueCategory {
 }
 
 /**
- * Validates and enriches parsed JSON from Gemini into either a Spoof Guard rejection
+ * Builds localized fallback copy when a rejection headline, reason, or visual note is omitted.
+ *
+ * @param flags - The 4 forensic boolean indicators from the model.
+ * @param lang - Active UI language ('en' or 'mr').
+ * @returns Clean fallback strings for headline, reason, and visual inspection note.
+ */
+function buildRejectionFallbacks(
+  flags: ForensicSpoofFlags,
+  lang: UiLanguage
+): { headline: string; reason: string; note: string } {
+  const isScreenReplay =
+    flags.moireOrPixelGrid || flags.screenGlareOrBacklight || flags.visibleDeviceEdgeOrUI;
+
+  if (lang === 'mr') {
+    if (isScreenReplay) {
+      return {
+        headline: 'नाकारले: मोबाईल किंवा संगणक स्क्रीनचा फोटो आढळला',
+        reason:
+          'हा फोटो प्रत्यक्ष जागेवरून काढलेला नसून दुसऱ्या मोबाईल, लॅपटॉप किंवा मॉनिटरच्या स्क्रीनवरून काढलेला असल्याचे आढळले आहे. कृपया प्रत्यक्ष जागेवर जाऊन थेट कॅमेऱ्यातून फोटो काढा.',
+        note: 'फोटोमध्ये डिजिटल स्क्रीनचे पिक्सेल ग्रिड, मोइरे पट्टे, बॅकलाइट चमक किंवा स्क्रीनच्या कडा दिसून आल्या आहेत.',
+      };
+    }
+    return {
+      headline: 'नाकारले: AI-निर्मित किंवा असंबद्ध फोटो आढळला',
+      reason:
+        'हा फोटो प्रत्यक्ष नागरी किंवा वीज समस्येचा वाटत नाही (AI-निर्मित, सेल्फी किंवा असंबद्ध दृश्य आढळले). कृपया समस्येचा स्पष्ट व प्रत्यक्ष फोटो काढा.',
+      note: 'दृश्य तपासणीमध्ये प्रत्यक्ष नागरी पायाभूत सुविधेच्या समस्येऐवजी कृत्रिम किंवा असंबद्ध दृश्य आढळले आहे.',
+    };
+  }
+
+  if (isScreenReplay) {
+    return {
+      headline: 'Rejected: Photo of a Digital Screen or Monitor Detected',
+      reason:
+        'This photo appears to be taken of another phone, laptop, or monitor display rather than directly on site. Please photograph the real-world civic issue live with your camera.',
+      note: 'Pixel-level inspection detected digital display artifacts such as moire patterns, screen backlight glare, or device bezel/UI edges.',
+    };
+  }
+
+  return {
+    headline: 'Rejected: AI-Generated or Unrelated Photo Detected',
+    reason:
+      'The submitted image appears synthetic, AI-generated, or unrelated to an actual civic or utility issue. Please capture a genuine on-site photo of the problem.',
+    note: 'Visual inspection indicates synthetic rendering or non-civic imagery rather than a real-world street or utility issue.',
+  };
+}
+
+/**
+ * Validates and enriches parsed JSON from Gemini into either a strict Spoof Guard rejection
  * or a complete ComplaintRoutingResult with 4-tier SLA schedules and authority portals.
+ * Enforces deterministic server-side rejection if ANY of the 4 forensic booleans is true.
  *
  * @param raw - Parsed JSON object returned by Gemini.
  * @param request - Original validated citizen request.
@@ -313,47 +414,76 @@ function buildOutcomeFromModelOutput(
   modelUsed: string,
   usedFallbackModel: boolean
 ): ComplaintVerificationOutcome {
+  const uiLang: UiLanguage = request.lang === 'mr' ? 'mr' : 'en';
+
+  const forensicFlags: ForensicSpoofFlags = {
+    moireOrPixelGrid: raw.moireOrPixelGrid === true,
+    screenGlareOrBacklight: raw.screenGlareOrBacklight === true,
+    visibleDeviceEdgeOrUI: raw.visibleDeviceEdgeOrUI === true,
+    aiGeneratedOrUnrelated: raw.aiGeneratedOrUnrelated === true,
+  };
+
+  const anySpoofArtifact =
+    forensicFlags.moireOrPixelGrid ||
+    forensicFlags.screenGlareOrBacklight ||
+    forensicFlags.visibleDeviceEdgeOrUI ||
+    forensicFlags.aiGeneratedOrUnrelated;
+
+  const rawVerdictStr = String(raw.authenticityVerdict || '')
+    .trim()
+    .toUpperCase();
+
+  // Deterministic server-side enforcement: ANY true spoof flag forces REJECTED.
+  let effectiveVerdict: ForensicAuthenticityVerdict;
+  if (anySpoofArtifact || rawVerdictStr === 'REJECTED') {
+    effectiveVerdict = 'REJECTED';
+  } else if (rawVerdictStr === 'NEEDS_REVIEW') {
+    effectiveVerdict = 'NEEDS_REVIEW';
+  } else {
+    effectiveVerdict = 'VERIFIED';
+  }
+
   logFunctionCall('complaintRouterService', 'buildOutcomeFromModelOutput', {
-    isAuthenticCivicIssue: Boolean(raw.isAuthenticCivicIssue),
+    forensicFlags,
+    anySpoofArtifact,
     rawVerdict: raw.authenticityVerdict,
+    effectiveVerdict,
     rawCategory: raw.issueCategory,
     modelUsed,
     usedFallbackModel,
   });
 
-  const validVerdicts: AuthenticityVerdict[] = [
-    'Verified Real-World Civic Issue',
-    'Rejected: AI-Generated Image',
-    'Rejected: Digital Screen / Monitor Photo',
-    'Rejected: Unrelated / Selfie / Non-Civic',
-  ];
-
-  const isAuthentic = raw.isAuthenticCivicIssue === true;
-  const verdict = validVerdicts.includes(raw.authenticityVerdict as AuthenticityVerdict)
-    ? (raw.authenticityVerdict as AuthenticityVerdict)
-    : isAuthentic
-      ? 'Verified Real-World Civic Issue'
-      : 'Rejected: Unrelated / Selfie / Non-Civic';
-
-  const authenticityReason = String(
-    raw.authenticityReason ||
-      (isAuthentic
-        ? 'Photo visually confirms a real-world civic issue matching the submitted description.'
-        : 'Submitted image does not appear to depict a genuine real-world civic issue.')
+  const fallbacks = buildRejectionFallbacks(forensicFlags, uiLang);
+  const visualInspectionNote = String(
+    raw.visualInspectionNote ||
+      (effectiveVerdict === 'REJECTED'
+        ? fallbacks.note
+        : uiLang === 'mr'
+          ? 'फोटोमध्ये प्रत्यक्ष नागरी समस्येचे नैसर्गिक दृश्य व प्रकाशयोजना स्पष्ट दिसत आहे.'
+          : 'Photo shows natural real-world lighting, depth, and surface textures with no screen-replay or synthetic artifacts.')
   ).trim();
 
-  if (!isAuthentic) {
+  if (effectiveVerdict === 'REJECTED') {
+    const rejectionHeadline = String(raw.rejectionHeadline || fallbacks.headline).trim();
+    const rejectionReason = String(raw.rejectionReason || fallbacks.reason).trim();
+
+    const rejection: AuthenticityRejectionResult = {
+      authenticityVerdict: 'REJECTED',
+      verdict: 'REJECTED',
+      rejectionHeadline,
+      rejectionReason,
+      visualInspectionNote,
+      reason: rejectionReason,
+      forensicFlags,
+      modelUsed,
+      usedFallbackModel,
+    };
+
     return {
       authentic: false,
-      rejection: {
-        verdict:
-          verdict === 'Verified Real-World Civic Issue'
-            ? 'Rejected: Unrelated / Selfie / Non-Civic'
-            : verdict,
-        reason: authenticityReason,
-        modelUsed,
-        usedFallbackModel,
-      },
+      modelUsed,
+      usedFallbackModel,
+      rejection,
     };
   }
 
@@ -375,7 +505,8 @@ function buildOutcomeFromModelOutput(
     raw.summaryEnglish || `${issueCategory} reported in ${request.localityName}.`
   ).trim();
   const summaryMarathi = String(
-    raw.summaryMarathi || `${request.localityName} येथे ${issueCategory} संदर्भात नागरी तक्रार नोंदवली आहे.`
+    raw.summaryMarathi ||
+      `${request.localityName} येथे ${issueCategory} संदर्भात नागरी तक्रार नोंदवली आहे.`
   ).trim();
 
   const isTierZeroStart = startingTier === 'Tier 0';
@@ -393,8 +524,10 @@ function buildOutcomeFromModelOutput(
 
   const routing: ComplaintRoutingResult = {
     isAuthenticCivicIssue: true,
-    authenticityVerdict: 'Verified Real-World Civic Issue',
-    authenticityReason,
+    authenticityVerdict: effectiveVerdict,
+    authenticityReason: visualInspectionNote,
+    visualInspectionNote,
+    forensicFlags,
     issueCategory,
     responsibleAuthority,
     authorityDepartment: authorityMap.tier1.departmentName,
@@ -414,9 +547,7 @@ function buildOutcomeFromModelOutput(
       ? `Contact MSEDCL Tier 0 lineman, missed-call (022-5089-7100), 1912 helpline, or NOPOWER SMS first, or log a docket on ${authorityMap.tier1.portalName}.`
       : `Submit immediately via ${authorityMap.tier1.portalName} or ${authorityMap.tier1.whatsappLabel} (${slaSchedule.tiers.tier1.windowLabel} Tier 1 SLA).`,
     slaWindowHours: activeTierStep.windowHours,
-    photoVerificationNote: String(
-      raw.photoVerificationNote || authenticityReason
-    ).trim(),
+    photoVerificationNote: String(raw.photoVerificationNote || visualInspectionNote).trim(),
     localizedCategoryLabel:
       typeof raw.localizedCategoryLabel === 'string' && raw.localizedCategoryLabel.trim()
         ? raw.localizedCategoryLabel.trim()
@@ -425,7 +556,7 @@ function buildOutcomeFromModelOutput(
       typeof raw.localizedUrgencyLabel === 'string' && raw.localizedUrgencyLabel.trim()
         ? raw.localizedUrgencyLabel.trim()
         : undefined,
-    responseLang: request.lang === 'mr' ? 'mr' : 'en',
+    responseLang: uiLang,
     slaSchedule,
     authorityMap,
     modelUsed,
@@ -434,17 +565,20 @@ function buildOutcomeFromModelOutput(
 
   return {
     authentic: true,
+    modelUsed,
+    usedFallbackModel,
     routing,
   };
 }
 
 /**
- * Verifies image authenticity (Spoof Guard) and routes a civic complaint using the
- * shared resilient server-side Gemini helper ('gemini-4-hydrogen' with thinking_level:
- * 'low', automatic retry + fallback to 'gemini-3.1-flash-lite' on 503 high-demand).
+ * Verifies image authenticity via strict forensic Spoof Guard and routes genuine civic
+ * complaints using primary model 'gemini-4-hydrogen' with high thinking budget
+ * (verificationThinkingLevel: 'high'), plus automatic retry and 503 fallback to
+ * 'gemini-3.1-flash-lite'.
  *
- * @param request - Validated VerifyComplaintRequest payload from the Express route.
- * @returns Discriminated ComplaintVerificationOutcome (verified routing OR spoof rejection).
+ * @param request - Validated VerifyComplaintRequest payload containing sharp forensicImage.
+ * @returns Discriminated ComplaintVerificationOutcome with exact modelUsed provenance.
  */
 export async function verifyAndRouteComplaint(
   request: VerifyComplaintRequest
@@ -455,6 +589,7 @@ export async function verifyAndRouteComplaint(
     lang: request.lang ?? 'en',
     verificationMode: request.verificationMode,
     hasCoordinates: Boolean(request.coordinates),
+    thinkingLevel: GEMINI_CONFIG.verificationThinkingLevel,
     imageDataUrl: request.imageDataUrl,
   });
 
@@ -465,6 +600,7 @@ export async function verifyAndRouteComplaint(
     operationName: 'verifyAndRouteComplaint',
     systemInstruction: SYSTEM_INSTRUCTION,
     responseSchema: ROUTING_RESPONSE_SCHEMA,
+    thinkingLevel: GEMINI_CONFIG.verificationThinkingLevel,
     input: [
       {
         type: 'image',
@@ -478,5 +614,19 @@ export async function verifyAndRouteComplaint(
     ],
   });
 
-  return buildOutcomeFromModelOutput(parsed, request, modelUsed, usedFallbackModel);
+  const outcome = buildOutcomeFromModelOutput(parsed, request, modelUsed, usedFallbackModel);
+
+  logFunctionCall('complaintRouterService', 'verifyAndRouteComplaintCompleted', {
+    authentic: outcome.authentic,
+    modelUsed: outcome.modelUsed,
+    usedFallbackModel: outcome.usedFallbackModel,
+    authenticityVerdict: outcome.authentic
+      ? outcome.routing.authenticityVerdict
+      : outcome.rejection.authenticityVerdict,
+    forensicFlags: outcome.authentic
+      ? outcome.routing.forensicFlags
+      : outcome.rejection.forensicFlags,
+  });
+
+  return outcome;
 }

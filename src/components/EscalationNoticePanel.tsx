@@ -30,7 +30,11 @@ import { findLocalityByName } from '../config/appConfig.ts';
 import { useLanguage } from '../context/LanguageContext.tsx';
 import {
   formatElapsedHoursForLang,
+  getLocalizedDepartmentName,
+  getLocalizedLocalityOfficials,
+  getLocalizedRecipientRole,
   getLocalizedTierCode,
+  localizeTierReferencesInText,
 } from '../i18n/translations.ts';
 import type {
   AuthorityEscalationMap,
@@ -128,6 +132,33 @@ export function EscalationNoticePanel({
     typeof activeLetter.elapsedHours === 'number' && activeLetter.elapsedHours > 0
       ? formatElapsedHoursForLang(activeLetter.elapsedHours, lang)
       : activeLetter.elapsedLabel;
+
+  const localizedRecipientRole = getLocalizedRecipientRole(activeLetter.recipientRole, lang);
+  const localizedRecipientName = (() => {
+    if (lang !== 'mr') {
+      return activeLetter.recipientName;
+    }
+    if (cardContext?.authorityMap) {
+      const officials = getLocalizedLocalityOfficials(
+        localityName,
+        cardContext.authorityMap,
+        'mr'
+      );
+      if (activeLetter.tier === 'Tier 3') {
+        return officials.mlaName;
+      }
+      if (activeLetter.tier === 'Tier 2') {
+        return `${officials.wardOfficerName} / ${officials.nagarsevakName}`;
+      }
+      if (activeLetter.tier === 'Tier 1') {
+        return getLocalizedDepartmentName(cardContext.authorityMap.tier1.departmentName, 'mr');
+      }
+    }
+    return localizeTierReferencesInText(activeLetter.recipientName, 'mr').replace(
+      /\(Sample\)/gi,
+      '(नमुना)'
+    );
+  })();
 
   const emailBody = clampShareBody(
     `${activeLetter.noticeEnglish}\n\n---\nTicket ID: ${ticketId} | Locality: ${localityName} | Elapsed SLA: ${activeLetter.elapsedLabel}\nGenerated via NagarSetu (नगरसेतू) Civic Accountability Tracker`,
@@ -227,9 +258,9 @@ export function EscalationNoticePanel({
             <p className="text-xs text-slate-600">
               {t.escalationNotice.recipientLabel}:{' '}
               <strong className="font-semibold text-slate-900">
-                {activeLetter.recipientName}
+                {localizedRecipientName}
               </strong>{' '}
-              ({activeLetter.recipientRole})
+              ({localizedRecipientRole})
             </p>
           </div>
         </div>
@@ -281,14 +312,15 @@ export function EscalationNoticePanel({
         <strong className="font-semibold">
           {t.escalationNotice.urgencyDirectiveLabel}:
         </strong>{' '}
-        {activeLetter.urgencyDirective}
+        {localizeTierReferencesInText(activeLetter.urgencyDirective, lang)}
       </div>
 
       {/* Notice Body with Language Toggle */}
       <div className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
           <p className="text-xs font-semibold text-slate-900 leading-snug">
-            {t.escalationNotice.subjectLabel}: {activeLetter.subject}
+            {t.escalationNotice.subjectLabel}:{' '}
+            {localizeTierReferencesInText(activeLetter.subject, lang)}
           </p>
 
           <div

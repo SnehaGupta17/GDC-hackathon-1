@@ -97,18 +97,50 @@ export async function submitComplaintForVerification(
   }
 
   if (data.authentic === false && data.rejection) {
+    const rejection = data.rejection as AuthenticityRejectionResult;
+    const modelUsed =
+      typeof data.modelUsed === 'string' && data.modelUsed.trim()
+        ? data.modelUsed
+        : rejection.modelUsed;
+    const usedFallbackModel =
+      typeof data.usedFallbackModel === 'boolean'
+        ? data.usedFallbackModel
+        : Boolean(rejection.usedFallbackModel);
+
     return {
       ok: true,
       authentic: false,
-      rejection: data.rejection as AuthenticityRejectionResult,
+      modelUsed,
+      usedFallbackModel,
+      rejection: {
+        ...rejection,
+        modelUsed,
+        usedFallbackModel,
+      },
     };
   }
 
   if (data.authentic === true && data.routing) {
+    const routing = data.routing as ComplaintRoutingResult;
+    const modelUsed =
+      typeof data.modelUsed === 'string' && data.modelUsed.trim()
+        ? data.modelUsed
+        : routing.modelUsed;
+    const usedFallbackModel =
+      typeof data.usedFallbackModel === 'boolean'
+        ? data.usedFallbackModel
+        : Boolean(routing.usedFallbackModel);
+
     return {
       ok: true,
       authentic: true,
-      routing: data.routing as ComplaintRoutingResult,
+      modelUsed,
+      usedFallbackModel,
+      routing: {
+        ...routing,
+        modelUsed,
+        usedFallbackModel,
+      },
     };
   }
 

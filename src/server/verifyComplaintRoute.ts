@@ -243,10 +243,19 @@ export async function handleVerifyComplaint(req: Request, res: Response): Promis
 
   try {
     const outcome = await verifyAndRouteComplaint(validation.data);
+
+    logFunctionCall('verifyComplaintRoute', 'sendVerifyComplaintResponse', {
+      authentic: outcome.authentic,
+      modelUsed: outcome.modelUsed,
+      usedFallbackModel: outcome.usedFallbackModel,
+    });
+
     if (!outcome.authentic) {
       res.status(200).json({
         ok: true,
         authentic: false,
+        modelUsed: outcome.modelUsed,
+        usedFallbackModel: outcome.usedFallbackModel,
         rejection: outcome.rejection,
       });
       return;
@@ -255,6 +264,8 @@ export async function handleVerifyComplaint(req: Request, res: Response): Promis
     res.status(200).json({
       ok: true,
       authentic: true,
+      modelUsed: outcome.modelUsed,
+      usedFallbackModel: outcome.usedFallbackModel,
       routing: outcome.routing,
     });
   } catch (error) {

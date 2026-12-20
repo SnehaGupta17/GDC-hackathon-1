@@ -30,6 +30,8 @@ export interface ResilientGeminiJsonRequest {
   systemInstruction: string;
   input: string | GeminiInputBlock[];
   responseSchema: Record<string, unknown>;
+  /** Optional thinking level override for primary model (defaults to GEMINI_CONFIG.thinkingLevel). */
+  thinkingLevel?: 'low' | 'medium' | 'high' | null;
 }
 
 /** Parsed JSON response alongside model provenance metadata. */
@@ -101,8 +103,13 @@ async function callSingleGeminiModel(
   request: ResilientGeminiJsonRequest
 ): Promise<Record<string, unknown>> {
   const ai = getServerGeminiClient();
-  const generationConfig = includeThinkingLevel
-    ? { thinking_level: GEMINI_CONFIG.thinkingLevel }
+  const effectiveThinkingLevel = includeThinkingLevel
+    ? request.thinkingLevel === undefined
+      ? GEMINI_CONFIG.thinkingLevel
+      : request.thinkingLevel
+    : null;
+  const generationConfig = effectiveThinkingLevel
+    ? { thinking_level: effectiveThinkingLevel }
     : undefined;
 
   logGenAiCall('request', {
@@ -152,8 +159,9 @@ async function callSingleGeminiModel(
 
 /**
  * Executes a structured-JSON Gemini Interactions call using primary model
- * 'gemini-4-hydrogen' (thinking_level: 'low'), with automatic retry and fallback
- * to 'gemini-3.1-flash-lite' if a 503 high-demand error occurs.
+ * 'gemini-4-hydrogen' (defaulting to thinking_level: 'low', or caller override such as
+ * 'high' for forensic spoof inspection), with automatic retry and fallback to
+ * 'gemini-3.1-flash-lite' if a 503 high-demand error occurs.
  *
  * @param request - System instruction, input blocks/string, and JSON schema.
  * @returns Parsed JSON output along with modelUsed and usedFallbackModel metadata.
@@ -161,17 +169,20 @@ async function callSingleGeminiModel(
 export async function invokeResilientGeminiJson(
   request: ResilientGeminiJsonRequest
 ): Promise<ResilientGeminiJsonResult> {
+  const effectiveThinkingLevel =
+    request.thinkingLevel === undefined ? GEMINI_CONFIG.thinkingLevel : request.thinkingLevel;
+
   logFunctionCall('geminiInvoker', 'invokeResilientGeminiJson', {
     operationName: request.operationName,
     primaryModel: GEMINI_CONFIG.modelName,
     fallbackModel: GEMINI_CONFIG.fallbackModelName,
-    thinkingLevel: GEMINI_CONFIG.thinkingLevel,
+    thinkingLevel: effectiveThinkingLevel,
   });
 
   let lastError: unknown = null;
   let shouldFallbackFor503 = false;
 
-  // Primary model attempts: 'gemini-4-hydrogen' with thinking_level: 'low'
+  // Primary model attempts: 'gemini-4-hydrogen' with configured thinking_level
   for (let attempt = 0; attempt <= GEMINI_CONFIG.maxRetriesPerModel; attempt++) {
     try {
       const parsed = await callSingleGeminiModel(GEMINI_CONFIG.modelName, true, request);
